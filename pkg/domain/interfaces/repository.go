@@ -15,6 +15,7 @@ type Repository interface {
 	Tag() TagRepository
 	Slack() SlackRepository
 	SlackUser() SlackUserRepository
+	MCPOAuth() MCPOAuthRepository
 	Source() SourceRepository
 	CaseMessage() CaseMessageRepository
 	ActionMessage() ActionMessageRepository

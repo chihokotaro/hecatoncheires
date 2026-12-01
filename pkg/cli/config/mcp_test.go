@@ -54,41 +54,32 @@ func TestMCP_EnabledWithPolicyBuildsClient(t *testing.T) {
 
 func TestMCP_VerifiedIdentityConfig(t *testing.T) {
 	path := writeGlobalConfig(t, "global.toml", `[mcp]
-identity_header = "x-user-assertion"
-google_audience = "example.apps.googleusercontent.com"
+public_url = "https://mcp.example.com"
 `)
 	m, pc, _, err := runMCPConfigure(t, []string{"--mcp", "--global-config", path})
 	gt.NoError(t, err).Required()
 	gt.Value(t, pc).Nil()
-	gt.Value(t, m.Identity()).NotNil().Required()
-	gt.String(t, m.Identity().IdentityHeader).Equal("x-user-assertion")
-	gt.String(t, m.Identity().GoogleAudience).Equal("example.apps.googleusercontent.com")
+	gt.Value(t, m.OAuth()).NotNil().Required()
+	gt.String(t, m.OAuth().PublicURL).Equal("https://mcp.example.com")
 
 	_, pc, _, err = runMCPConfigure(t, []string{"--mcp", "--global-config", path, "--policy", "testdata/policy"})
 	gt.NoError(t, err).Required()
 	gt.Value(t, pc).NotNil()
 
 	other := writeGlobalConfig(t, "other.toml", `[mcp]
-identity_header = "Authorization"
-google_audience = "other.apps.googleusercontent.com"
+public_url = "https://mcp.other.example.com"
 `)
 	_, _, _, err = runMCPConfigure(t, []string{"--mcp", "--global-config", path, "--global-config", other})
 	gt.Error(t, err).Is(config.ErrDuplicateMCPConfig)
 }
 
-func TestMCP_InvalidIdentityDoesNotFallBackToPolicy(t *testing.T) {
-	for name, contents := range map[string]string{
-		"empty section":    "[mcp]\n",
-		"missing audience": "[mcp]\nidentity_header = 'X-Identity'\n",
-		"invalid header":   "[mcp]\nidentity_header = 'Invalid Header'\ngoogle_audience = 'client-id'\n",
-		"padded audience":  "[mcp]\nidentity_header = 'X-Identity'\ngoogle_audience = ' client-id '\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			path := writeGlobalConfig(t, "global.toml", contents)
-			_, _, _, err := runMCPConfigure(t, []string{"--mcp", "--global-config", path, "--policy", "testdata/policy"})
-			gt.Error(t, err)
-		})
-	}
+func TestMCP_EmptyOAuthSectionUsesWebOrigin(t *testing.T) {
+	path := writeGlobalConfig(t, "global.toml", "[mcp]\n")
+	m, pc, _, err := runMCPConfigure(t, []string{"--mcp", "--global-config", path})
+	gt.NoError(t, err).Required()
+	gt.Value(t, pc).Nil()
+	gt.Value(t, m.OAuth()).NotNil().Required()
+	gt.String(t, m.OAuth().PublicURL).Equal("")
 }
 
 func TestMCP_EnvPassthroughSnapshot(t *testing.T) {

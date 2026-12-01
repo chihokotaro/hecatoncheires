@@ -2024,7 +2024,7 @@ separate **global** config file passed via `--global-config`
 
 The global config holds **workspace groups**, the **`[export]`** configuration
 (see [export.md](./export.md)), the **model definitions** every agent may use,
-the deployment-wide **`[agent]`** settings, and **`[mcp]`** identity settings
+the deployment-wide **`[agent]`** settings, and **`[mcp]`** OAuth settings
 (see [MCP Server](mcp.md#enabling)).
 
 - A global config file MUST NOT contain a `[workspace]` section, and a

@@ -8,54 +8,47 @@ call is authorized using a verified Slack identity or a Rego policy.
 
 ## Enabling
 
-The endpoint is disabled by default. For user access, configure `[mcp]` in a
-deployment-wide TOML file and enable the endpoint with `--mcp`:
+The endpoint is disabled by default. For OAuth user access, add a deployment-wide
+`[mcp]` section and enable `--mcp`:
 
 ```toml
 [mcp]
-identity_header = "X-User-ID-Token"
-google_audience = "example.apps.googleusercontent.com"
+# Optional when clients use the same origin as the Web UI.
+public_url = "https://mcp.example.com"
 ```
 
 ```bash
-hecatoncheires serve --mcp --global-config ./global.toml
+hecatoncheires serve --mcp --base-url https://web.example.com --global-config ./global.toml
 ```
 
-Set `google_audience` to the OAuth client ID used to issue ID tokens for the MCP
-service. The client must send the user's Google ID token on every request in
-`identity_header`, as a raw JWT or as `Bearer <JWT>`. Header names are
-case-insensitive. The server checks Google's signature, issuer, audience,
-expiration, and verified email. It accepts Gmail and Google Workspace email
-addresses that Google can vouch for. See [Google's ID token verification guide](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token).
+`--base-url` is the browser-facing origin for the existing Sign in with Slack
+configuration. Set `[mcp].public_url` to the origin clients use if it differs.
+Both settings are origins without paths. Use HTTPS, or HTTP on loopback for
+local development. MCP OAuth requires Slack browser login credentials.
+Configure the MCP client with the Streamable HTTP URL
+`https://mcp.example.com/mcp` and enable OAuth in the client.
 
-The verified email must match one record in the synced Slack user directory
-after ignoring letter case and surrounding whitespace. Enable Slack user
-synchronization with the `users:read` and `users:read.email` scopes and keep
-the directory current. A missing or ambiguous match is denied. The Slack user
-then gets the same workspace access as in the Web UI. Workspace listings are
-filtered and all Case and Action tools check the target workspace before reading it.
+The client discovers the protected-resource and authorization-server metadata
+and registers a public client. It opens the consent page in a browser. The
+user signs in with Slack and approves read access. The client exchanges a
+one-time code using PKCE S256 and sends the resulting resource-bound access
+token in `Authorization: Bearer <access_token>`. Codes expire after five
+minutes and access tokens after eight hours. When an access token expires, the
+client authorizes again. See [MCP Authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).
 
-### Obtaining a user token
+### Slack identity and access
 
-Register a Google OAuth client for the MCP integration and set its client ID
-as `google_audience`. For a desktop client, use authorization code flow with
-PKCE and the `openid email` scopes. The client sends `id_token` from the token
-response. For background refresh, request offline access and use the OAuth
-refresh token to obtain a fresh `id_token` before the current token expires.
-If the response has no usable ID token, repeat sign-in. A client that only
-accepts static headers needs a helper that supplies a current token on each
-request. See [Google's desktop OAuth guide](https://developers.google.com/identity/protocols/oauth2/native-app)
-and [token response reference](https://developers.google.com/identity/openid-connect/reference#tokenresponse).
+Enable Slack user synchronization with the `users:read` and `users:read.email`
+scopes. The signed-in email must match exactly one synchronized account after
+ignoring letter case and surrounding whitespace. Its Slack ID must agree
+with the signed-in Slack subject. The server rechecks the mapping when a
+client uses the token. Workspace listings and Case and Action reads use
+the same workspace access rules as the Web UI. A workspace with no
+`[authz]` policy allows every matched user, including synced Slack guests.
 
-For an organization-only service, use a Google OAuth consent screen whose
-user type is Internal. Slack guests can appear in the synced directory.
-Review each workspace's `[authz]` policy when deciding access for matched
-users. A workspace with no `[authz]` policy allows any matched user.
-
-Before switching traffic, confirm that Slack sync has published a directory.
-With a real client and a synced Slack account, verify sign-in and token
-renewal, confirm `hecaton_list_workspaces` shows the expected workspaces, and
-check that explicitly requesting a denied workspace fails.
+Before switching traffic, verify consent and authorization with the intended
+MCP client and a synced Slack account. Confirm the client lists only permitted
+workspaces, and check that an explicit request for a denied workspace fails.
 
 To retain policy-only access for existing integrations, omit `[mcp]` and
 supply at least one Rego policy with `--policy`:
@@ -67,7 +60,7 @@ hecatoncheires serve \
   --mcp-env MCP_TOKEN
 ```
 
-Setting `[mcp]` requires a user token on every request to that instance's
+Setting `[mcp]` requires an OAuth access token on every request to that instance's
 `/mcp`, even if a Rego policy would allow the call. Migrate policy-only clients
 before the switch or keep policy-only and verified-identity clients on
 separately configured instances and routes.
@@ -158,8 +151,9 @@ Use `input.tool.workspace_id` to restrict workspace-scoped calls and gate
   and the full argument map, so a policy can authorize per tool / workspace /
   argument.
 - `slack_user_id` — the caller's resolved Slack user ID in verified identity
-  mode. The configured identity header is removed from `req.header` before
-  evaluation.
+  mode. The OAuth `Authorization` header is removed from `req.header`
+  before evaluation. In this mode, base additional restrictions on the
+  verified Slack ID and tool inputs.
 
 ### Policy output
 
@@ -173,7 +167,7 @@ Use `input.tool.workspace_id` to restrict workspace-scoped calls and gate
   policy-only mode. In verified identity mode, the authenticated Slack user
   always remains the caller.
 
-### Example policy
+### Example policy for policy-only access
 
 ```rego
 package auth.mcp
@@ -200,20 +194,27 @@ immediately rather than at the first request.
 
 ## Security notes
 
-- **Route `/mcp` explicitly.** When adding an MCP ingress to an existing
-  deployment, expose `/mcp` through that ingress and keep the existing network
-  controls for the Web UI and operational endpoints.
+- **Route OAuth endpoints explicitly.** On a separate MCP ingress, route
+  `POST/GET /mcp`, `GET /.well-known/oauth-protected-resource/mcp`,
+  `GET /.well-known/oauth-authorization-server`, and `POST /oauth/register`
+  and `POST /oauth/token` to the MCP backend. Keep `GET/POST /oauth/authorize`
+  and the Slack browser login routes on the Web origin. Preserve the configured
+  public Host on each route. Keep existing network controls on operational
+  endpoints.
+- **Use shared storage for replicas.** OAuth grants use the configured
+  Firestore backend in multi-replica deployments. Configure Firestore TTL on
+  `ExpiresAt` for the `mcp_oauth_grants` collection group to remove expired
+  records automatically. Expiry is enforced even while expired documents are
+  still present.
 - **Audit verified tool calls.** The `MCP tool call` log includes the Slack user
   ID, tool name, workspace ID where applicable, and outcome. It excludes token
   values, email addresses, and other tool arguments.
-- **Watch authentication dependencies.** A signing-key retrieval failure or
-  Slack directory read failure returns HTTP 503 and is logged. Missing or
+- **Watch authentication dependencies.** A grant-store or Slack directory read failure returns HTTP 503 and is logged. Missing or
   invalid tokens return 401, and missing or ambiguous Slack matches return
   403. Each successful Slack sync publishes a complete directory. A failed
   refresh keeps the last published version available.
 
-- **Credentials are kept out of logs.** The identity header is consumed by
-  MCP authentication. The `input.env` allow-list is tagged for
+- **Credentials are kept out of logs.** OAuth consumes the bearer header before policy evaluation. The `input.env` allow-list is tagged for
   redaction and the `Authorization` header is redacted by the logger's masq
   configuration, so neither appears in logs even at debug level.
 - **Stateless transport.** The Streamable HTTP transport runs stateless: each

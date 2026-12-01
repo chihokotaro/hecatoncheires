@@ -42,7 +42,7 @@ type GlobalConfig struct {
 	Export          *ExportSection          `toml:"export"`
 	Agent           *AgentSection           `toml:"agent"`
 	LLMModels       []LLMModelSection       `toml:"llm_model"`
-	MCP             *MCPIdentitySection     `toml:"mcp"`
+	MCP             *MCPOAuthSection        `toml:"mcp"`
 }
 
 // WorkspaceGroupSection represents a single [[workspace_group]] table.

@@ -3,13 +3,11 @@ package config
 import (
 	"log/slog"
 	"os"
-	"strings"
 
 	"github.com/m-mizutani/goerr/v2"
 	"github.com/m-mizutani/hecatoncheires/pkg/adapter/policy"
 	"github.com/m-mizutani/hecatoncheires/pkg/domain/interfaces"
 	"github.com/urfave/cli/v3"
-	"golang.org/x/net/http/httpguts"
 )
 
 // MCP holds the configuration for the MCP (Model Context Protocol) server
@@ -22,13 +20,12 @@ type MCP struct {
 	// Destination.
 	policyPaths    []string
 	envPassthrough []string
-	identity       *MCPIdentitySection
+	oauth          *MCPOAuthSection
 }
 
-// MCPIdentitySection configures Google user authentication in global TOML.
-type MCPIdentitySection struct {
-	IdentityHeader string `toml:"identity_header"`
-	GoogleAudience string `toml:"google_audience"`
+// MCPOAuthSection opts into MCP OAuth in global TOML.
+type MCPOAuthSection struct {
+	PublicURL string `toml:"public_url"`
 }
 
 // Flags returns CLI flags for the MCP server and its policy source.
@@ -36,7 +33,7 @@ func (m *MCP) Flags() []cli.Flag {
 	return []cli.Flag{
 		&cli.BoolFlag{
 			Name:        "mcp",
-			Usage:       "Enable the MCP endpoint at /mcp (requires [mcp] identity settings or --policy)",
+			Usage:       "Enable the MCP endpoint at /mcp (requires [mcp] OAuth settings or --policy)",
 			Value:       false,
 			Sources:     cli.EnvVars("HECATONCHEIRES_MCP"),
 			Destination: &m.enabled,
@@ -61,12 +58,12 @@ func (m *MCP) IsEnabled() bool {
 	return m.enabled
 }
 
-// Identity returns the configured identity mode, or nil for policy-only MCP.
-func (m *MCP) Identity() *MCPIdentitySection {
-	return m.identity
+// OAuth returns the configured OAuth mode, or nil for policy-only MCP.
+func (m *MCP) OAuth() *MCPOAuthSection {
+	return m.oauth
 }
 
-// Configure loads the identity settings and builds the optional policy client.
+// Configure loads the OAuth settings and builds the optional policy client.
 func (m *MCP) Configure(c *cli.Command) (interfaces.PolicyClient, map[string]string, error) {
 	if !m.enabled {
 		return nil, nil, nil
@@ -75,14 +72,14 @@ func (m *MCP) Configure(c *cli.Command) (interfaces.PolicyClient, map[string]str
 	m.policyPaths = c.StringSlice("policy")
 	m.envPassthrough = c.StringSlice("mcp-env")
 
-	identity, err := loadMCPIdentity(c.StringSlice("global-config"))
+	oauth, err := loadMCPOAuth(c.StringSlice("global-config"))
 	if err != nil {
-		return nil, nil, goerr.Wrap(err, "failed to configure MCP identity")
+		return nil, nil, goerr.Wrap(err, "failed to configure MCP OAuth")
 	}
-	m.identity = identity
+	m.oauth = oauth
 	if len(m.policyPaths) == 0 {
-		if identity == nil {
-			return nil, nil, goerr.New("--mcp requires [mcp] identity settings or at least one --policy path")
+		if oauth == nil {
+			return nil, nil, goerr.New("--mcp requires [mcp] OAuth settings or at least one --policy path")
 		}
 		return nil, nil, nil
 	}
@@ -95,12 +92,12 @@ func (m *MCP) Configure(c *cli.Command) (interfaces.PolicyClient, map[string]str
 	return pc, m.envSnapshot(), nil
 }
 
-func loadMCPIdentity(paths []string) (*MCPIdentitySection, error) {
+func loadMCPOAuth(paths []string) (*MCPOAuthSection, error) {
 	files, err := collectTOMLFiles(paths)
 	if err != nil {
 		return nil, goerr.Wrap(err, "failed to collect global config files")
 	}
-	var identity *MCPIdentitySection
+	var oauth *MCPOAuthSection
 	for _, path := range files {
 		cfg, err := loadGlobalConfigFile(path)
 		if err != nil {
@@ -109,18 +106,12 @@ func loadMCPIdentity(paths []string) (*MCPIdentitySection, error) {
 		if cfg.MCP == nil {
 			continue
 		}
-		if identity != nil {
+		if oauth != nil {
 			return nil, goerr.Wrap(ErrDuplicateMCPConfig, "more than one global config file defines [mcp]", goerr.V(ConfigPathKey, path))
 		}
-		if !httpguts.ValidHeaderFieldName(cfg.MCP.IdentityHeader) {
-			return nil, goerr.New("[mcp] identity_header must be a valid HTTP header name", goerr.V(ConfigPathKey, path))
-		}
-		if cfg.MCP.GoogleAudience == "" || strings.TrimSpace(cfg.MCP.GoogleAudience) != cfg.MCP.GoogleAudience {
-			return nil, goerr.New("[mcp] google_audience is required and must have no surrounding whitespace", goerr.V(ConfigPathKey, path))
-		}
-		identity = cfg.MCP
+		oauth = cfg.MCP
 	}
-	return identity, nil
+	return oauth, nil
 }
 
 // envSnapshot reads the current values of the allow-listed environment
@@ -141,7 +132,7 @@ func (m *MCP) envSnapshot() map[string]string {
 func (m *MCP) LogAttrs() []slog.Attr {
 	return []slog.Attr{
 		slog.Bool("enabled", m.enabled),
-		slog.Bool("verified_identity", m.identity != nil),
+		slog.Bool("verified_identity", m.oauth != nil),
 		slog.Int("policy_paths", len(m.policyPaths)),
 		slog.Any("env_passthrough", m.envPassthrough),
 	}

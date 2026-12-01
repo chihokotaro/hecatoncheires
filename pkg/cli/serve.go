@@ -876,17 +876,13 @@ func cmdServe() *cli.Command {
 					return goerr.Wrap(err, "failed to configure MCP endpoint")
 				}
 				var mcpOpts []httpctrl.MCPOption
-				if identity := mcpCfg.Identity(); identity != nil {
-					opt, err := httpctrl.WithMCPIdentity(ctx, httpctrl.MCPIdentity{
-						Header:          identity.IdentityHeader,
-						Audience:        identity.GoogleAudience,
-						Users:           repo.SlackUser(),
-						WorkspaceAccess: uc.WorkspaceAccess,
-					})
+				if cfg := mcpCfg.OAuth(); cfg != nil {
+					oauth, err := httpctrl.NewMCPOAuth(baseURL, cfg.PublicURL, authUC, repo)
 					if err != nil {
-						return goerr.Wrap(err, "configure MCP identity verifier")
+						return goerr.Wrap(err, "configure MCP OAuth")
 					}
-					mcpOpts = append(mcpOpts, opt)
+					mcpOpts = append(mcpOpts, oauth.IdentityOption(uc.WorkspaceAccess))
+					httpOpts = append(httpOpts, httpctrl.WithMCPOAuth(oauth))
 				}
 				mcpHandler := httpctrl.NewMCPHandler(uc.Case, uc.Action, registry, policyClient, mcpEnv, mcpOpts...)
 				httpOpts = append(httpOpts, httpctrl.WithMCP(mcpHandler))
