@@ -492,7 +492,6 @@ test.describe('Case Management', () => {
 
   test('should paginate cases, adjust the page size, and return to the same page', async ({ page }) => {
     const caseListPage = new CaseListPage(page);
-    const caseFormPage = new CaseFormPage(page);
     const caseDetailPage = new CaseDetailPage(page);
 
     // Unique prefix so the exact-count assertions below survive a retry or a
@@ -500,13 +499,30 @@ test.describe('Case Management', () => {
     // previous attempt's 21 rows too and break the "1 / 2" / 20-row math.
     const prefix = `Paginated-${Date.now()}`;
 
-    // Create 21 cases to trigger pagination
+    // Seed the records through the API. This test exercises pagination, and
+    // the form flow has its own tests.
+    const query = `
+      mutation SeedPaginationCase($workspaceId: String!, $input: CreateCaseInput!) {
+        createCase(workspaceId: $workspaceId, input: $input) { id }
+      }
+    `;
     for (let i = 1; i <= 21; i++) {
-      await caseListPage.clickNewCaseButton();
-      await caseFormPage.createCase({
-        title: `${prefix} ${i}`,
-        customFields: { category: 'task' },
+      const response = await page.request.post('/graphql', {
+        data: {
+          query,
+          variables: {
+            workspaceId: TEST_WORKSPACE_ID,
+            input: {
+              title: `${prefix} ${i}`,
+              fields: [{ fieldId: 'category', value: 'task' }],
+            },
+          },
+        },
       });
+      await expect(response).toBeOK();
+      const result = await response.json();
+      expect(result.errors).toBeUndefined();
+      expect(result.data.createCase.id).toBeDefined();
     }
 
     await page.reload();
