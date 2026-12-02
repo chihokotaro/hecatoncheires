@@ -22,8 +22,9 @@ hecatoncheires serve --mcp --base-url https://web.example.com --global-config ./
 ```
 
 `--base-url` is the browser-facing origin for the existing Sign in with Slack
-configuration. Set `[mcp].base_url` to the origin clients use if it differs.
-Both settings are origins without paths. Use HTTPS, or HTTP on loopback for
+configuration. `[mcp].base_url` is the MCP client-facing origin used for OAuth
+discovery and token exchange. It defaults to `--base-url`. Set each origin
+without a path. Use HTTPS, or HTTP on loopback for
 local development. MCP OAuth requires Slack browser login credentials.
 Configure the MCP client with the Streamable HTTP URL
 `https://mcp.example.com/mcp` and enable OAuth in the client.
@@ -34,7 +35,8 @@ user signs in with Slack and approves read access. The client exchanges a
 one-time code using PKCE S256 and sends the resulting resource-bound access
 token in `Authorization: Bearer <access_token>`. Codes expire after five
 minutes and access tokens after eight hours. When an access token expires, the
-client authorizes again. See [MCP Authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).
+client authorizes again. Client callbacks must use HTTPS or HTTP on loopback.
+HTTP loopback clients may choose a different port on each authorization. See [MCP Authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).
 
 ### Slack identity and access
 
@@ -72,7 +74,8 @@ separately configured instances and routes.
 | `--mcp-env` | `HECATONCHEIRES_MCP_ENV` | - | Names of environment variables exposed to the policy as `input.env` (allow-list). Repeatable |
 
 When `--mcp` is set, `serve` requires a valid `[mcp]` section or `--policy`.
-An invalid `[mcp]` section fails startup even when a policy is supplied.
+Unknown `[mcp]` keys and invalid values fail startup when `--mcp` is enabled,
+even when a policy is supplied.
 
 The endpoint is mounted at `POST/GET /mcp`. Point your MCP client's
 Streamable HTTP transport at `https://your-host/mcp`.

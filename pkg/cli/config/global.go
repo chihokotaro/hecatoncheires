@@ -42,7 +42,8 @@ type GlobalConfig struct {
 	Export          *ExportSection          `toml:"export"`
 	Agent           *AgentSection           `toml:"agent"`
 	LLMModels       []LLMModelSection       `toml:"llm_model"`
-	MCP             *MCPOAuthSection        `toml:"mcp"`
+	// A pointer distinguishes an empty [mcp] table from an absent one.
+	MCP *map[string]any `toml:"mcp"`
 }
 
 // WorkspaceGroupSection represents a single [[workspace_group]] table.

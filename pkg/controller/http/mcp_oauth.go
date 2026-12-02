@@ -222,7 +222,28 @@ func mcpRegisteredClient(id, redirect string) (mcpOAuthClient, bool) {
 	if json.Unmarshal(encoded, &client) != nil || !client.validRedirects() || !validMCPClientName(client.Name) {
 		return client, false
 	}
-	return client, slices.Contains(client.RedirectURIs, redirect)
+	return client, slices.ContainsFunc(client.RedirectURIs, func(registered string) bool {
+		return mcpRedirectMatches(registered, redirect)
+	})
+}
+
+// Native clients can select an ephemeral port for an HTTP loopback redirect
+// (RFC 8252 §7.3). Every other part of the URI still matches the registration.
+func mcpRedirectMatches(registered, requested string) bool {
+	if registered == requested {
+		return true
+	}
+
+	registeredURL, err := url.Parse(registered)
+	if err != nil || registeredURL.Scheme != "http" || !mcpLoopback(registeredURL.Hostname()) {
+		return false
+	}
+	requestedURL, err := url.Parse(requested)
+	if err != nil || requestedURL.Hostname() != registeredURL.Hostname() {
+		return false
+	}
+	registeredURL.Host = requestedURL.Host
+	return registeredURL.String() == requested
 }
 
 func (o *MCPOAuth) token(w http.ResponseWriter, r *http.Request) {

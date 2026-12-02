@@ -2035,7 +2035,7 @@ the deployment-wide **`[agent]`** settings, and **`[mcp]`** OAuth settings
 - Sections that are a **set** — `[[workspace_group]]`, `[[llm_model]]` — may be
   spread across several files; only a repeated identifier is a conflict. Sections
   that configure the deployment as a whole — `[export]`, `[agent]`, `[mcp]` —
-  can each be declared in one file.
+  may each be declared in at most one file.
 
 ### Workspace Groups
 

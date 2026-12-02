@@ -25,10 +25,7 @@ type MCP struct {
 
 // MCPOAuthSection opts into MCP OAuth in global TOML.
 type MCPOAuthSection struct {
-	BaseURL string `toml:"base_url"`
-
-	// Detect configs copied from the earlier PR example to avoid silently using the Web origin.
-	LegacyPublicURL *string `toml:"public_url"`
+	BaseURL string
 }
 
 // Flags returns CLI flags for the MCP server and its policy source.
@@ -109,15 +106,37 @@ func loadMCPOAuth(paths []string) (*MCPOAuthSection, error) {
 		if cfg.MCP == nil {
 			continue
 		}
+		section, err := parseMCPOAuthSection(*cfg.MCP)
+		if err != nil {
+			return nil, goerr.Wrap(err, "invalid [mcp] configuration", goerr.V(ConfigPathKey, path))
+		}
 		if oauth != nil {
 			return nil, goerr.Wrap(ErrDuplicateMCPConfig, "more than one global config file defines [mcp]", goerr.V(ConfigPathKey, path))
 		}
-		if cfg.MCP.LegacyPublicURL != nil {
-			return nil, goerr.Wrap(ErrLegacyMCPPublicURL, "invalid MCP OAuth settings", goerr.V(ConfigPathKey, path))
-		}
-		oauth = cfg.MCP
+		oauth = section
 	}
 	return oauth, nil
+}
+
+// parseMCPOAuthSection validates the MCP table without changing how other
+// global sections handle keys from newer versions.
+func parseMCPOAuthSection(fields map[string]any) (*MCPOAuthSection, error) {
+	if _, exists := fields["public_url"]; exists {
+		return nil, ErrLegacyMCPPublicURL
+	}
+
+	section := &MCPOAuthSection{}
+	for key, value := range fields {
+		if key != "base_url" {
+			return nil, goerr.Wrap(ErrUnknownMCPConfigKey, "unknown field in [mcp]", goerr.V("key", key))
+		}
+		baseURL, ok := value.(string)
+		if !ok {
+			return nil, goerr.New("[mcp] base_url must be a string")
+		}
+		section.BaseURL = baseURL
+	}
+	return section, nil
 }
 
 // envSnapshot reads the current values of the allow-listed environment

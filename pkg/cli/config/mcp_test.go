@@ -83,11 +83,43 @@ func TestMCP_EmptyOAuthSectionUsesWebOrigin(t *testing.T) {
 }
 
 func TestMCP_RejectsOldURLKey(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		section     string
+		anotherFile bool
+	}{
+		{name: "old key alone", section: `public_url = "https://mcp.example.com"`},
+		{name: "empty old key", section: `public_url = ""`},
+		{name: "both keys", section: `public_url = ""
+base_url = "https://mcp.example.com"`},
+		{name: "after another MCP section", section: `public_url = ""`, anotherFile: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"--mcp"}
+			if tc.anotherFile {
+				current := writeGlobalConfig(t, "current.toml", "[mcp]\n")
+				args = append(args, "--global-config", current)
+			}
+			old := writeGlobalConfig(t, "old.toml", "[mcp]\n"+tc.section+"\n")
+			args = append(args, "--global-config", old)
+			_, _, _, err := runMCPConfigure(t, args)
+			gt.Error(t, err).Is(config.ErrLegacyMCPPublicURL)
+		})
+	}
+}
+
+func TestMCP_RejectsUnknownURLKey(t *testing.T) {
 	path := writeGlobalConfig(t, "global.toml", `[mcp]
-public_url = "https://mcp.example.com"
+base-url = "https://mcp.example.com"
 `)
 	_, _, _, err := runMCPConfigure(t, []string{"--mcp", "--global-config", path})
-	gt.Error(t, err).Is(config.ErrLegacyMCPPublicURL)
+	gt.Error(t, err).Is(config.ErrUnknownMCPConfigKey)
+}
+
+func TestMCP_RejectsNonStringBaseURL(t *testing.T) {
+	path := writeGlobalConfig(t, "global.toml", "[mcp]\nbase_url = 123\n")
+	_, _, _, err := runMCPConfigure(t, []string{"--mcp", "--global-config", path})
+	gt.Error(t, err).Required()
 }
 
 func TestMCP_EnvPassthroughSnapshot(t *testing.T) {

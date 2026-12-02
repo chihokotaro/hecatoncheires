@@ -103,8 +103,11 @@ func mcpConsentForm(t *testing.T, srv *httptest.Server, fields url.Values, brows
 	t.Helper()
 	resp, page := oauthHTTP(t, srv, "GET", "/oauth/authorize?"+fields.Encode(), "", "", browser.cookies()...)
 	gt.Number(t, resp.StatusCode).Equal(http.StatusOK).Required()
-	gt.String(t, string(page)).Contains("127.0.0.1:42137")
-	gt.String(t, string(page)).Contains("Test MCP client")
+	target, err := url.Parse(fields.Get("redirect_uri"))
+	gt.NoError(t, err).Required()
+	gt.String(t, string(page)).Contains(target.Host)
+	gt.String(t, string(page)).Contains("Client-provided name: Test MCP client")
+	gt.String(t, resp.Header.Get("Content-Security-Policy")).Equal("default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
 	matches := mcpConsentField.FindStringSubmatch(string(page))
 	gt.Array(t, matches).Length(2).Required()
 	form, err := url.ParseQuery(fields.Encode())
@@ -235,6 +238,38 @@ func TestMCPOAuth_DiscoveryConsentAndExchange(t *testing.T) {
 	gt.NoError(t, err).Required()
 	gt.NoError(t, resp.Body.Close())
 	gt.Number(t, resp.StatusCode).Equal(http.StatusUnauthorized)
+}
+
+func TestMCPOAuth_LoopbackRedirectMayChangePort(t *testing.T) {
+	repo := memory.New()
+	browser := newMCPBrowserSession()
+	gt.NoError(t, repo.SlackUser().SaveMany(t.Context(), []*model.SlackUser{{ID: "UREADER", Email: mcpTestEmail}})).Required()
+	srv, _ := startMCPOAuthServer(t, repo, browser, func(_ *httpctrl.MCPOAuth) http.Handler {
+		return http.NotFoundHandler()
+	})
+	fields := registerTestMCPClient(t, srv)
+	for _, redirect := range []string{
+		"http://127.0.0.1:42138/different?from=client",
+		"http://localhost:42138/callback?from=client",
+	} {
+		fields.Set("redirect_uri", redirect)
+		resp, _ := oauthHTTP(t, srv, "GET", "/oauth/authorize?"+fields.Encode(), "", "")
+		gt.Number(t, resp.StatusCode).Equal(http.StatusBadRequest)
+	}
+	callback := "http://127.0.0.1:42138/callback?from=client"
+	fields.Set("redirect_uri", callback)
+	form, cookies := mcpConsentForm(t, srv, fields, browser)
+	target := completeMCPConsent(t, srv, form, cookies)
+	gt.String(t, target.Host).Equal("127.0.0.1:42138")
+	code := target.Query().Get("code")
+	gt.String(t, code).NotEqual("").Required()
+	exchange := mcpExchangeForm(fields, code)
+	exchange.Set("redirect_uri", testMCPRedirect)
+	resp, data := oauthHTTP(t, srv, "POST", "/oauth/token", "application/x-www-form-urlencoded", exchange.Encode())
+	gt.Number(t, resp.StatusCode).Equal(http.StatusBadRequest)
+	gt.String(t, string(data)).Contains("invalid_grant")
+	exchange.Set("redirect_uri", callback)
+	exchangeMCPToken(t, srv, exchange)
 }
 
 func TestMCPOAuth_DeclineAndExpiredCode(t *testing.T) {

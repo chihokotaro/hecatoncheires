@@ -21,7 +21,8 @@ var mcpConsentPage = template.Must(template.New("mcp-consent").Parse(`<!doctype 
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Authorize MCP access</title></head>
 <body><main>
 <h1>Authorize MCP access</h1>
-<p>Allow <strong>{{.Client}}</strong> at <strong>{{.Host}}</strong> to read workspaces, Cases, and Actions you can access as <strong>{{.Account}}</strong>?</p>
+<p>Allow the MCP client at <strong>{{.Host}}</strong> to read workspaces, Cases, and Actions you can access as <strong>{{.Account}}</strong>?</p>
+<p>Client-provided name: {{.Client}}</p>
 <form method="post" action="/oauth/authorize">
 {{range $name, $value := .Fields}}<input type="hidden" name="{{$name}}" value="{{$value}}">
 {{end}}<input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -113,7 +114,9 @@ func (o *MCPOAuth) authorizePage(w http.ResponseWriter, r *http.Request) {
 		view.Fields[k] = v[0]
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	// The form posts to a fixed local path. Its 303 must reach the verified
+	// client callback, including callbacks on a different origin.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
 	w.Header().Set("X-Frame-Options", "DENY")
 	if err := mcpConsentPage.Execute(w, view); err != nil {
 		errutil.Handle(r.Context(), err, "render MCP consent")
