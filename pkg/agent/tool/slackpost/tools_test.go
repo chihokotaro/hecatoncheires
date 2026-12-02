@@ -2,6 +2,7 @@ package slackpost_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/m-mizutani/goerr/v2"
@@ -15,6 +16,7 @@ import (
 type postCall struct {
 	channelID string
 	threadTS  string
+	blocks    []slackgo.Block
 	text      string
 }
 
@@ -25,7 +27,7 @@ type mockPoster struct {
 }
 
 func (m *mockPoster) PostMessage(ctx context.Context, channelID string, blocks []slackgo.Block, text string) (string, error) {
-	m.posts = append(m.posts, postCall{channelID: channelID, text: text})
+	m.posts = append(m.posts, postCall{channelID: channelID, blocks: blocks, text: text})
 	if m.err != nil {
 		return "", m.err
 	}
@@ -33,7 +35,7 @@ func (m *mockPoster) PostMessage(ctx context.Context, channelID string, blocks [
 }
 
 func (m *mockPoster) PostThreadMessage(ctx context.Context, channelID string, threadTS string, blocks []slackgo.Block, text string) (string, error) {
-	m.posts = append(m.posts, postCall{channelID: channelID, threadTS: threadTS, text: text})
+	m.posts = append(m.posts, postCall{channelID: channelID, threadTS: threadTS, blocks: blocks, text: text})
 	if m.err != nil {
 		return "", m.err
 	}
@@ -53,6 +55,7 @@ func TestPostToCaseChannel_TopLevel(t *testing.T) {
 	gt.String(t, p.posts[0].channelID).Equal("C-CASE")
 	gt.String(t, p.posts[0].threadTS).Equal("")
 	gt.String(t, p.posts[0].text).Equal("hello")
+	gt.Array(t, p.posts[0].blocks).Length(0)
 	gt.String(t, out["channel_id"].(string)).Equal("C-CASE")
 	gt.String(t, out["message_ts"].(string)).Equal("1234.5678")
 	gt.String(t, out["thread_ts"].(string)).Equal("")
@@ -163,4 +166,116 @@ func TestPostToCaseChannel_PropagatesError(t *testing.T) {
 	tools := slackpost.New(slackpost.Deps{Poster: p, ChannelID: "C"})
 	_, err := tools[0].Run(context.Background(), map[string]any{"text": "x"})
 	gt.Error(t, err).Is(sentinel)
+}
+
+// contextText returns the text of the single context block a context-style
+// post carries, failing the test if the blocks have any other shape.
+func contextText(t *testing.T, blocks []slackgo.Block) string {
+	t.Helper()
+	gt.Array(t, blocks).Length(1).Required()
+	cb, ok := blocks[0].(*slackgo.ContextBlock)
+	gt.Bool(t, ok).True().Required()
+	gt.Array(t, cb.ContextElements.Elements).Length(1).Required()
+	tb, ok := cb.ContextElements.Elements[0].(*slackgo.TextBlockObject)
+	gt.Bool(t, ok).True().Required()
+	gt.String(t, tb.Type).Equal(slackgo.MarkdownType)
+	return tb.Text
+}
+
+func TestPostToCaseChannel_StyleNormalPostsPlainText(t *testing.T) {
+	p := &mockPoster{resp: "1.1"}
+	tools := slackpost.New(slackpost.Deps{Poster: p, ChannelID: "C"})
+	_, err := tools[0].Run(context.Background(), map[string]any{"text": "hello", "style": "normal"})
+	gt.NoError(t, err).Required()
+	gt.Array(t, p.posts).Length(1).Required()
+	gt.String(t, p.posts[0].text).Equal("hello")
+	gt.Array(t, p.posts[0].blocks).Length(0)
+}
+
+func TestPostToCaseChannel_EmptyStyleIsNormal(t *testing.T) {
+	p := &mockPoster{resp: "1.1"}
+	tools := slackpost.New(slackpost.Deps{Poster: p, ChannelID: "C"})
+	_, err := tools[0].Run(context.Background(), map[string]any{"text": "hello", "style": ""})
+	gt.NoError(t, err).Required()
+	gt.Array(t, p.posts).Length(1).Required()
+	gt.Array(t, p.posts[0].blocks).Length(0)
+}
+
+func TestPostToCaseChannel_StyleContextPostsAContextBlock(t *testing.T) {
+	// The same text is the top-level text too: Slack builds notifications from
+	// it, so a mention in a context-style post still notifies.
+	p := &mockPoster{resp: "2.2"}
+	tools := slackpost.New(slackpost.Deps{Poster: p, ChannelID: "C"})
+	out, err := tools[0].Run(context.Background(), map[string]any{"text": "<@U0EXAMPLE> due tomorrow", "style": "context"})
+	gt.NoError(t, err).Required()
+	gt.Array(t, p.posts).Length(1).Required()
+	gt.String(t, p.posts[0].threadTS).Equal("")
+	gt.String(t, p.posts[0].text).Equal("<@U0EXAMPLE> due tomorrow")
+	gt.String(t, contextText(t, p.posts[0].blocks)).Equal("<@U0EXAMPLE> due tomorrow")
+	gt.String(t, out["message_ts"].(string)).Equal("2.2")
+}
+
+func TestPostToCaseChannel_StyleContextInThread(t *testing.T) {
+	p := &mockPoster{resp: "3.3"}
+	tools := slackpost.New(slackpost.Deps{Poster: p, ChannelID: "C", DefaultThreadTS: "100.200"})
+	_, err := tools[0].Run(context.Background(), map[string]any{"text": "reminder", "style": "context"})
+	gt.NoError(t, err).Required()
+	gt.Array(t, p.posts).Length(1).Required()
+	gt.String(t, p.posts[0].threadTS).Equal("100.200")
+	gt.String(t, p.posts[0].text).Equal("reminder")
+	gt.String(t, contextText(t, p.posts[0].blocks)).Equal("reminder")
+}
+
+func TestPostToCaseChannel_StyleContextAcceptsTheMaximumLength(t *testing.T) {
+	// The limit counts characters, not bytes: 3000 multi-byte characters fit.
+	text := strings.Repeat("あ", 3000)
+	p := &mockPoster{resp: "4.4"}
+	tools := slackpost.New(slackpost.Deps{Poster: p, ChannelID: "C"})
+	_, err := tools[0].Run(context.Background(), map[string]any{"text": text, "style": "context"})
+	gt.NoError(t, err).Required()
+	gt.Array(t, p.posts).Length(1).Required()
+	gt.String(t, contextText(t, p.posts[0].blocks)).Equal(text)
+}
+
+func TestPostToCaseChannel_StyleContextRejectsTooLongText(t *testing.T) {
+	p := &mockPoster{}
+	tools := slackpost.New(slackpost.Deps{Poster: p, ChannelID: "C"})
+	_, err := tools[0].Run(context.Background(), map[string]any{"text": strings.Repeat("a", 3001), "style": "context"})
+	gt.Error(t, err)
+	gt.Array(t, p.posts).Length(0)
+}
+
+func TestPostToCaseChannel_StyleNormalHasNoContextLimit(t *testing.T) {
+	p := &mockPoster{resp: "5.5"}
+	tools := slackpost.New(slackpost.Deps{Poster: p, ChannelID: "C"})
+	_, err := tools[0].Run(context.Background(), map[string]any{"text": strings.Repeat("a", 3001)})
+	gt.NoError(t, err).Required()
+	gt.Array(t, p.posts).Length(1)
+}
+
+func TestPostToCaseChannel_RejectsUnknownStyle(t *testing.T) {
+	p := &mockPoster{}
+	tools := slackpost.New(slackpost.Deps{Poster: p, ChannelID: "C"})
+	_, err := tools[0].Run(context.Background(), map[string]any{"text": "x", "style": "loud"})
+	gt.Error(t, err)
+	gt.Array(t, p.posts).Length(0)
+}
+
+func TestPostToCaseChannel_RejectsNonStringStyle(t *testing.T) {
+	p := &mockPoster{}
+	tools := slackpost.New(slackpost.Deps{Poster: p, ChannelID: "C"})
+	_, err := tools[0].Run(context.Background(), map[string]any{"text": "x", "style": 1})
+	gt.Error(t, err)
+	gt.Array(t, p.posts).Length(0)
+}
+
+func TestPostToCaseChannel_StyleParameterIsAnOptionalEnum(t *testing.T) {
+	p := &mockPoster{}
+	tools := slackpost.New(slackpost.Deps{Poster: p, ChannelID: "C"})
+	spec := tools[0].Spec()
+	gt.NoError(t, spec.Validate())
+	style := spec.Parameters["style"]
+	gt.Value(t, style).NotNil().Required()
+	gt.Bool(t, style.Required).False()
+	gt.Array(t, style.Enum).Equal([]string{"normal", "context"})
 }

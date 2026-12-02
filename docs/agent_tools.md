@@ -100,7 +100,19 @@ no Action tools and it closes a Case by moving it to a closed board status:
 | `slack__search_messages` | R | Workspace-wide message search (`search.messages`). | Requires a Slack **User** OAuth token with `search:read`. See [slack.md](slack.md#user-token-scopes). Wired into the interactive / investigation contexts **and into Jobs** (both modes) when the User token is configured. |
 | `slack__get_messages` | R | Bulk-fetch 1–10 messages with thread context (parallel, partial failure tolerated). `order: "latest"` keeps the thread root and the newest replies of a long thread instead of its first messages. | Wired into the interactive / investigation contexts **and into Jobs** (both modes) when a Slack service is configured. Reads via the User token when present, else via the bot if it is a channel member. Thread-mode Jobs use this to read their case thread first (the thread's `slack_thread_ts` is in the Job system prompt). |
 | `slack__post_message` | W | Post a message to the case's Slack channel (supports `thread_ts`). | Used by the assist / mention flow, where the agent posts where it directs. Not suppressed by a Job's `quiet`. |
-| `slack__post_to_case_channel` | W | Post a message to the case's bound channel. | **The only Slack *write* tool a Job gets** (Jobs also get the read tools above). The channel id is hard-pinned to `Case.SlackChannelID`; arbitrary channels are not reachable. Wired only when a Slack service is configured and the case has a bound channel. Both `serve` and `tick` must be given a Slack bot token — a sweep executes the runs it dispatches, so a `tick` without one leaves this tool unbuilt. The same holds for every other integration on the Job palette (Notion, GitHub, Jira, WebFetch): see [cli.md](cli.md#tick). |
+| `slack__post_to_case_channel` | W | Post a message to the case's bound channel. Optional `style`: `"normal"` (default) posts a regular message; `"context"` posts the text inside a context block, which Slack shows as small grey text (see below). | **The only Slack *write* tool a Job gets** (Jobs also get the read tools above). The channel id is hard-pinned to `Case.SlackChannelID`; arbitrary channels are not reachable. Wired only when a Slack service is configured and the case has a bound channel. Both `serve` and `tick` must be given a Slack bot token — a sweep executes the runs it dispatches, so a `tick` without one leaves this tool unbuilt. The same holds for every other integration on the Job palette (Notion, GitHub, Jira, WebFetch): see [cli.md](cli.md#tick). |
+
+**`style: "context"` is for routine notices.** A recurring Job's output — a
+due-date reminder, a triage nudge — otherwise looks exactly like a substantive
+message. With `style: "context"` the text is posted as a single context block
+(the same rendering as the built-in assignee notice), and the same text is also
+sent as the message's top-level text, which Slack uses for notifications and as
+the fallback for clients that cannot render blocks; so `<@U...>` mentions in the
+text still notify. Only mrkdwn formatting applies inside a context block, and
+its text is limited to 3000 characters: a longer text is rejected with an error
+before anything is posted, and the agent can shorten it or post with
+`"normal"`. Omitting `style` (or passing an empty string) keeps the plain-text
+behavior.
 
 **Both Slack read tools are size-bounded.** `--slack-tool-max-text-size` cuts one
 message's `text`, and `--slack-tool-max-result-size` bounds the combined size of
