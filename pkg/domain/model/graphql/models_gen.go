@@ -443,10 +443,11 @@ type MyDueAction struct {
 }
 
 type MyOpenCase struct {
-	WorkspaceID   string `json:"workspaceId"`
-	WorkspaceName string `json:"workspaceName"`
-	Case          *Case  `json:"case"`
-	Stalled       bool   `json:"stalled"`
+	WorkspaceID        string `json:"workspaceId"`
+	WorkspaceName      string `json:"workspaceName"`
+	Case               *Case  `json:"case"`
+	Stalled            bool   `json:"stalled"`
+	CaseDueDateEnabled bool   `json:"caseDueDateEnabled"`
 }
 
 type NotionDBConfig struct {

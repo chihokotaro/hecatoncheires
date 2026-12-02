@@ -6716,3 +6716,64 @@ func TestGraphQLHandler_CaseDueDate(t *testing.T) {
 		gt.Array(t, cases).Length(0)
 	})
 }
+
+func TestGraphQLHandler_MyOpenCasesDueDate(t *testing.T) {
+	const user = "U0DUEUSER"
+	wsDue := fmt.Sprintf("ws-due-%d", time.Now().UnixNano())
+	wsNoDue := fmt.Sprintf("ws-nodue-%d", time.Now().UnixNano())
+	repo := memory.New()
+	ctx := context.Background()
+
+	registry := model.NewWorkspaceRegistry()
+	registry.Register(&model.WorkspaceEntry{Workspace: model.Workspace{ID: wsDue, Name: "With due dates"}, CaseDueDate: true})
+	registry.Register(&model.WorkspaceEntry{Workspace: model.Workspace{ID: wsNoDue, Name: "Without due dates"}})
+	uc := usecase.New(repo, registry)
+	srv := handler.NewDefaultServer(gqlctrl.NewExecutableSchema(gqlctrl.Config{Resolvers: gqlctrl.NewResolver(repo, uc)}))
+	gqlHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := gqlctrl.WithDataLoaders(r.Context(), gqlctrl.NewDataLoaders(repo, nil, nil))
+		srv.ServeHTTP(w, r.WithContext(ctx))
+	})
+	h, err := httpctrl.New(gqlHandler)
+	gt.NoError(t, err).Required()
+
+	now := time.Now().UTC()
+	due := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, 3)
+	_, err = repo.Case().Create(ctx, wsNoDue, &model.Case{
+		ReporterID: user, CreatedAt: now, UpdatedAt: now, Title: "Case without due option",
+		Status: types.CaseStatusOpen, AssigneeIDs: []string{user},
+	})
+	gt.NoError(t, err).Required()
+	_, err = repo.Case().Create(ctx, wsDue, &model.Case{
+		ReporterID: user, CreatedAt: now, UpdatedAt: now, Title: "Case with due date",
+		Status: types.CaseStatusOpen, AssigneeIDs: []string{user}, DueDate: &due,
+	})
+	gt.NoError(t, err).Required()
+
+	query := `query { myOpenCases { workspaceId caseDueDateEnabled case { title dueDate } } }`
+	resp := parseGraphQLResponse(t, executeGraphQLRequestWithAuth(t, h, query, nil, user))
+	gt.Array(t, resp.Errors).Length(0).Required()
+	var data struct {
+		MyOpenCases []struct {
+			WorkspaceID        string `json:"workspaceId"`
+			CaseDueDateEnabled bool   `json:"caseDueDateEnabled"`
+			Case               struct {
+				Title   string     `json:"title"`
+				DueDate *time.Time `json:"dueDate"`
+			} `json:"case"`
+		} `json:"myOpenCases"`
+	}
+	gt.NoError(t, json.Unmarshal(resp.Data, &data)).Required()
+	gt.Array(t, data.MyOpenCases).Length(2).Required()
+
+	// The workspace that uses due dates comes first, with its due date.
+	gt.Value(t, data.MyOpenCases[0].WorkspaceID).Equal(wsDue)
+	gt.Bool(t, data.MyOpenCases[0].CaseDueDateEnabled).True()
+	gt.Value(t, data.MyOpenCases[0].Case.Title).Equal("Case with due date")
+	gt.Value(t, data.MyOpenCases[0].Case.DueDate).NotNil().Required()
+	gt.Bool(t, data.MyOpenCases[0].Case.DueDate.Equal(due)).True()
+
+	gt.Value(t, data.MyOpenCases[1].WorkspaceID).Equal(wsNoDue)
+	gt.Bool(t, data.MyOpenCases[1].CaseDueDateEnabled).False()
+	gt.Value(t, data.MyOpenCases[1].Case.Title).Equal("Case without due option")
+	gt.Value(t, data.MyOpenCases[1].Case.DueDate).Nil()
+}

@@ -1272,7 +1272,11 @@ With the option on:
 
 - **Web UI**: the New / Edit case form has a due date input, the case detail
   sidebar shows the due date as an inline-editable date (clearing it removes
-  the due date), and the case list gets a **Due Date** column.
+  the due date), and the case list gets a **Due Date** column. On the home
+  dashboard, **My open cases** shows the due date in its first column and
+  sorts by it, with Cases from workspaces that leave the option off listed
+  after every Case from a workspace that turns it on (see the
+  [user guide](user_guide.md#home-dashboard-web-ui)).
 - **Slack**: the case create and edit modals (`/` command) have an optional
   date picker, prefilled with the stored date when editing.
 - **Agents**: `case__update_case` (and the cross-case `case__create_case` /
@@ -1280,7 +1284,8 @@ With the option on:
   `YYYY-MM-DD` or RFC3339, an empty string clears it — and the case-channel,
   case-thread and Job system prompts show the case's current due date.
 - **API**: `Case.dueDate` on the GraphQL API, `dueDate` / `clearDueDate` on the
-  case mutations, `fieldConfiguration.caseDueDateEnabled`, and `due_date` on
+  case mutations, `fieldConfiguration.caseDueDateEnabled`,
+  `MyOpenCase.caseDueDateEnabled` on the home dashboard query, and `due_date` on
   the MCP case views and the BigQuery `cases` table (see [Export](export.md)).
 
 A due date is a calendar day, stored as midnight UTC of the chosen day (the same

@@ -771,6 +771,7 @@ export const ja: Messages = {
   emptyBBody: '現在、担当しているオープンなケースはありません。',
   today: '今日',
   noDue: '期限なし',
+  dueNotUsed: 'このワークスペースではケースの期限を使っていません',
   stalled: '停滞',
   fav: 'お気に入り',
   overdue: '{n}日超過',

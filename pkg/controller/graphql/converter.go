@@ -110,10 +110,11 @@ func toGraphQLActionStep(s *model.ActionStep) *graphql1.ActionStep {
 // (which embeds workspaceID for the Case's sub-resolvers).
 func toGraphQLMyOpenCase(m *model.MyOpenCase) *graphql1.MyOpenCase {
 	return &graphql1.MyOpenCase{
-		WorkspaceID:   m.WorkspaceID,
-		WorkspaceName: m.WorkspaceName,
-		Case:          toGraphQLCase(m.Case, m.WorkspaceID),
-		Stalled:       m.Stalled,
+		WorkspaceID:        m.WorkspaceID,
+		WorkspaceName:      m.WorkspaceName,
+		Case:               toGraphQLCase(m.Case, m.WorkspaceID),
+		Stalled:            m.Stalled,
+		CaseDueDateEnabled: m.CaseDueDateEnabled,
 	}
 }
 

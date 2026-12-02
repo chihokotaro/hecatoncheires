@@ -771,6 +771,7 @@ export const en: Messages = {
   emptyBBody: 'You have no open cases assigned to you right now.',
   today: 'Today',
   noDue: 'No due date',
+  dueNotUsed: 'This workspace does not use case due dates',
   stalled: 'Stalled',
   fav: 'Favorite',
   overdue: '{n}d overdue',

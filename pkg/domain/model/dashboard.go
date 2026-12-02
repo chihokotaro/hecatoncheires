@@ -10,6 +10,11 @@ type MyOpenCase struct {
 	// Stalled is true when the Case is open but has not been updated within the
 	// configured stale window. Always false when the window is disabled.
 	Stalled bool
+	// CaseDueDateEnabled mirrors the workspace's [case] due_date option. When
+	// false, Case.DueDate is not meaningful for this row: the row sorts after
+	// every row of a workspace that uses due dates, and the dashboard shows no
+	// due date for it.
+	CaseDueDateEnabled bool
 }
 
 // MyDueAction is one row of the cross-workspace "my incomplete actions"
