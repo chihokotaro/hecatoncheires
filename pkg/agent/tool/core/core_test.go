@@ -183,6 +183,7 @@ func (m *mockRepo) Action() interfaces.ActionRepository { return m.actionRepo }
 // Unused methods — panic to catch accidental calls in tests
 func (m *mockRepo) Case() interfaces.CaseRepository           { panic("unexpected call: Case()") }
 func (m *mockRepo) Slack() interfaces.SlackRepository         { panic("unexpected call: Slack()") }
+func (m *mockRepo) MCPOAuth() interfaces.MCPOAuthRepository   { panic("unexpected call: MCPOAuth()") }
 func (m *mockRepo) SlackUser() interfaces.SlackUserRepository { panic("unexpected call: SlackUser()") }
 func (m *mockRepo) Source() interfaces.SourceRepository       { panic("unexpected call: Source()") }
 func (m *mockRepo) CaseMessage() interfaces.CaseMessageRepository {

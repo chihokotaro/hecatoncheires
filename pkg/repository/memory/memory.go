@@ -2,6 +2,7 @@ package memory
 
 import (
 	"github.com/m-mizutani/hecatoncheires/pkg/domain/interfaces"
+	"github.com/m-mizutani/hecatoncheires/pkg/domain/model/auth"
 )
 
 // Repository is an alias for Memory to match the pattern
@@ -14,6 +15,7 @@ type Memory struct {
 	knowledge       *knowledgeRepository
 	tag             *tagRepository
 	tokens          *tokenStore
+	mcpOAuth        *mcpOAuthRepository
 	slack           *slackRepository
 	slackUser       *slackUserRepository
 	source          *sourceRepository
@@ -48,6 +50,7 @@ func New() *Memory {
 		knowledge:       newKnowledgeRepository(),
 		tag:             newTagRepository(),
 		tokens:          newTokenStore(),
+		mcpOAuth:        &mcpOAuthRepository{grants: make(map[auth.TokenID]auth.MCPGrant)},
 		slack:           newSlackRepository(),
 		slackUser:       newSlackUserRepository(),
 		source:          newSourceRepository(),

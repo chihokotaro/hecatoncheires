@@ -34,6 +34,7 @@ type Server struct {
 	tickHookHandler         *TickHookHandler
 	dbCheckHandler          *DBCheckHandler
 	mcpHandler              http.Handler
+	mcpOAuth                *MCPOAuth
 }
 
 type Options func(*Server)
@@ -109,13 +110,18 @@ func WithDBCheck(handler *DBCheckHandler) Options {
 }
 
 // WithMCP wires the MCP (Model Context Protocol) endpoint at /mcp. The handler
-// already embeds its own authorization (Rego policy) and request-context
+// already embeds its own authentication and authorization, and request-context
 // middleware, so it is mounted as-is. nil handler leaves the route
 // unregistered.
 func WithMCP(handler http.Handler) Options {
 	return func(s *Server) {
 		s.mcpHandler = handler
 	}
+}
+
+// WithMCPOAuth mounts OAuth discovery, token and consent endpoints for MCP.
+func WithMCPOAuth(oauth *MCPOAuth) Options {
+	return func(s *Server) { s.mcpOAuth = oauth }
 }
 
 func New(gqlHandler http.Handler, opts ...Options) (*Server, error) {
@@ -211,11 +217,14 @@ func New(gqlHandler http.Handler, opts ...Options) (*Server, error) {
 		r.Post("/api/validate/db", s.dbCheckHandler.ServeHTTP)
 	}
 
-	// MCP endpoint (Streamable HTTP). The handler embeds its own Rego-based
-	// authorization, so no auth middleware is applied here. Must be registered
+	// MCP endpoint (Streamable HTTP). The handler embeds its own authentication
+	// and authorization, so no Web auth middleware is applied here. Must be registered
 	// before the catch-all SPA route.
 	if s.mcpHandler != nil {
 		r.Handle("/mcp", s.mcpHandler)
+		if s.mcpOAuth != nil {
+			s.mcpOAuth.routes(r)
+		}
 	}
 
 	// Static file serving for SPA (catch-all, must be last)
