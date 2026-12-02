@@ -54,20 +54,20 @@ func TestMCP_EnabledWithPolicyBuildsClient(t *testing.T) {
 
 func TestMCP_VerifiedIdentityConfig(t *testing.T) {
 	path := writeGlobalConfig(t, "global.toml", `[mcp]
-public_url = "https://mcp.example.com"
+base_url = "https://mcp.example.com"
 `)
 	m, pc, _, err := runMCPConfigure(t, []string{"--mcp", "--global-config", path})
 	gt.NoError(t, err).Required()
 	gt.Value(t, pc).Nil()
 	gt.Value(t, m.OAuth()).NotNil().Required()
-	gt.String(t, m.OAuth().PublicURL).Equal("https://mcp.example.com")
+	gt.String(t, m.OAuth().BaseURL).Equal("https://mcp.example.com")
 
 	_, pc, _, err = runMCPConfigure(t, []string{"--mcp", "--global-config", path, "--policy", "testdata/policy"})
 	gt.NoError(t, err).Required()
 	gt.Value(t, pc).NotNil()
 
 	other := writeGlobalConfig(t, "other.toml", `[mcp]
-public_url = "https://mcp.other.example.com"
+base_url = "https://mcp.other.example.com"
 `)
 	_, _, _, err = runMCPConfigure(t, []string{"--mcp", "--global-config", path, "--global-config", other})
 	gt.Error(t, err).Is(config.ErrDuplicateMCPConfig)
@@ -79,7 +79,15 @@ func TestMCP_EmptyOAuthSectionUsesWebOrigin(t *testing.T) {
 	gt.NoError(t, err).Required()
 	gt.Value(t, pc).Nil()
 	gt.Value(t, m.OAuth()).NotNil().Required()
-	gt.String(t, m.OAuth().PublicURL).Equal("")
+	gt.String(t, m.OAuth().BaseURL).Equal("")
+}
+
+func TestMCP_RejectsOldURLKey(t *testing.T) {
+	path := writeGlobalConfig(t, "global.toml", `[mcp]
+public_url = "https://mcp.example.com"
+`)
+	_, _, _, err := runMCPConfigure(t, []string{"--mcp", "--global-config", path})
+	gt.Error(t, err).Is(config.ErrLegacyMCPPublicURL)
 }
 
 func TestMCP_EnvPassthroughSnapshot(t *testing.T) {

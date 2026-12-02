@@ -26,7 +26,7 @@ func (o *MCPOAuth) IdentityOption(access interfaces.WorkspaceAuthorizer) MCPOpti
 
 func (i *mcpIdentity) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !i.oauth.isPublicHost(r) {
+		if !i.oauth.isMCPHost(r) {
 			http.NotFound(w, r)
 			return
 		}

@@ -14,7 +14,7 @@ The endpoint is disabled by default. For OAuth user access, add a deployment-wid
 ```toml
 [mcp]
 # Optional when clients use the same origin as the Web UI.
-public_url = "https://mcp.example.com"
+base_url = "https://mcp.example.com"
 ```
 
 ```bash
@@ -22,7 +22,7 @@ hecatoncheires serve --mcp --base-url https://web.example.com --global-config ./
 ```
 
 `--base-url` is the browser-facing origin for the existing Sign in with Slack
-configuration. Set `[mcp].public_url` to the origin clients use if it differs.
+configuration. Set `[mcp].base_url` to the origin clients use if it differs.
 Both settings are origins without paths. Use HTTPS, or HTTP on loopback for
 local development. MCP OAuth requires Slack browser login credentials.
 Configure the MCP client with the Streamable HTTP URL

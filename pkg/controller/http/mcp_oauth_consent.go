@@ -36,7 +36,7 @@ func (o *MCPOAuth) authorizeRequest(form url.Values) (usecase.MCPOAuthRequest, m
 	switch {
 	case !registered:
 		return req, client, "invalid_request"
-	case req.Resource != o.publicURL.String()+"/mcp":
+	case req.Resource != o.mcpBaseURL.String()+"/mcp":
 		return req, client, "invalid_target"
 	case form.Get("response_type") != "code":
 		return req, client, "unsupported_response_type"
@@ -169,7 +169,7 @@ func (o *MCPOAuth) authorizeDecision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := target.Query()
-	query.Set("iss", o.publicURL.String())
+	query.Set("iss", o.mcpBaseURL.String())
 	if state := fields.Get("state"); state != "" {
 		query.Set("state", state)
 	}

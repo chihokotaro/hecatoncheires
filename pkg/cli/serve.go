@@ -877,7 +877,7 @@ func cmdServe() *cli.Command {
 				}
 				var mcpOpts []httpctrl.MCPOption
 				if cfg := mcpCfg.OAuth(); cfg != nil {
-					oauth, err := httpctrl.NewMCPOAuth(baseURL, cfg.PublicURL, authUC, repo)
+					oauth, err := httpctrl.NewMCPOAuth(baseURL, cfg.BaseURL, authUC, repo)
 					if err != nil {
 						return goerr.Wrap(err, "configure MCP OAuth")
 					}

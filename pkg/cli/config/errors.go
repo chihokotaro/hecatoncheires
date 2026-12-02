@@ -164,6 +164,7 @@ var (
 
 	// ErrDuplicateMCPConfig is returned when multiple global files declare [mcp].
 	ErrDuplicateMCPConfig = goerr.New("duplicate [mcp] section across global config files")
+	ErrLegacyMCPPublicURL = goerr.New("[mcp] public_url has been renamed to base_url")
 	// ErrInvalidBudget is returned when a configured budget is negative, or so
 	// small it rounds away to zero (which would read as "not set").
 	ErrInvalidBudget = goerr.New("invalid budget")

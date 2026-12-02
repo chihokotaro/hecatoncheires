@@ -25,7 +25,10 @@ type MCP struct {
 
 // MCPOAuthSection opts into MCP OAuth in global TOML.
 type MCPOAuthSection struct {
-	PublicURL string `toml:"public_url"`
+	BaseURL string `toml:"base_url"`
+
+	// Detect configs copied from the earlier PR example to avoid silently using the Web origin.
+	LegacyPublicURL *string `toml:"public_url"`
 }
 
 // Flags returns CLI flags for the MCP server and its policy source.
@@ -108,6 +111,9 @@ func loadMCPOAuth(paths []string) (*MCPOAuthSection, error) {
 		}
 		if oauth != nil {
 			return nil, goerr.Wrap(ErrDuplicateMCPConfig, "more than one global config file defines [mcp]", goerr.V(ConfigPathKey, path))
+		}
+		if cfg.MCP.LegacyPublicURL != nil {
+			return nil, goerr.Wrap(ErrLegacyMCPPublicURL, "invalid MCP OAuth settings", goerr.V(ConfigPathKey, path))
 		}
 		oauth = cfg.MCP
 	}

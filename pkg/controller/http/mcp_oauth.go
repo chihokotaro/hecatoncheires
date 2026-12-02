@@ -35,10 +35,10 @@ const (
 
 // MCPOAuth exposes OAuth discovery and authorization for the MCP endpoint.
 type MCPOAuth struct {
-	webURL    *url.URL
-	publicURL *url.URL
-	auth      AuthUseCase
-	grants    *usecase.MCPOAuth
+	webURL     *url.URL
+	mcpBaseURL *url.URL
+	auth       AuthUseCase
+	grants     *usecase.MCPOAuth
 }
 
 func NewMCPOAuth(webOrigin, mcpOrigin string, browserAuth AuthUseCase, repo interfaces.Repository) (*MCPOAuth, error) {
@@ -52,13 +52,13 @@ func NewMCPOAuth(webOrigin, mcpOrigin string, browserAuth AuthUseCase, repo inte
 	if mcpOrigin == "" {
 		mcpOrigin = webOrigin
 	}
-	publicURL, err := mcpOAuthOrigin(mcpOrigin)
+	mcpBaseURL, err := mcpOAuthOrigin(mcpOrigin)
 	if err != nil {
-		return nil, goerr.Wrap(err, "invalid [mcp] public_url")
+		return nil, goerr.Wrap(err, "invalid [mcp] base_url")
 	}
 	return &MCPOAuth{
-		webURL: webURL, publicURL: publicURL, auth: browserAuth,
-		grants: usecase.NewMCPOAuth(repo, publicURL.String()+"/mcp"),
+		webURL: webURL, mcpBaseURL: mcpBaseURL, auth: browserAuth,
+		grants: usecase.NewMCPOAuth(repo, mcpBaseURL.String()+"/mcp"),
 	}, nil
 }
 
@@ -77,8 +77,8 @@ func mcpLoopback(host string) bool {
 	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
 
-func (o *MCPOAuth) isPublicHost(r *http.Request) bool {
-	return strings.EqualFold(r.Host, o.publicURL.Host)
+func (o *MCPOAuth) isMCPHost(r *http.Request) bool {
+	return strings.EqualFold(r.Host, o.mcpBaseURL.Host)
 }
 
 func (o *MCPOAuth) routes(r chi.Router) {
@@ -91,7 +91,7 @@ func (o *MCPOAuth) routes(r chi.Router) {
 }
 
 func (o *MCPOAuth) challenge(w http.ResponseWriter, code string) {
-	challenge := `Bearer resource_metadata="` + o.publicURL.String() + mcpOAuthResourceMetadata + `", scope="` + mcpOAuthScope + `"`
+	challenge := `Bearer resource_metadata="` + o.mcpBaseURL.String() + mcpOAuthResourceMetadata + `", scope="` + mcpOAuthScope + `"`
 	if code != "" {
 		challenge += `, error="` + code + `"`
 	}
@@ -101,11 +101,11 @@ func (o *MCPOAuth) challenge(w http.ResponseWriter, code string) {
 }
 
 func (o *MCPOAuth) resourceMetadata(w http.ResponseWriter, r *http.Request) {
-	if !o.isPublicHost(r) {
+	if !o.isMCPHost(r) {
 		http.NotFound(w, r)
 		return
 	}
-	origin := o.publicURL.String()
+	origin := o.mcpBaseURL.String()
 	writeJSON(r.Context(), w, http.StatusOK, map[string]any{
 		"resource": origin + "/mcp", "authorization_servers": []string{origin},
 		"bearer_methods_supported": []string{"header"}, "scopes_supported": []string{mcpOAuthScope},
@@ -113,11 +113,11 @@ func (o *MCPOAuth) resourceMetadata(w http.ResponseWriter, r *http.Request) {
 }
 
 func (o *MCPOAuth) serverMetadata(w http.ResponseWriter, r *http.Request) {
-	if !o.isPublicHost(r) {
+	if !o.isMCPHost(r) {
 		http.NotFound(w, r)
 		return
 	}
-	origin := o.publicURL.String()
+	origin := o.mcpBaseURL.String()
 	writeJSON(r.Context(), w, http.StatusOK, map[string]any{
 		"issuer": origin, "authorization_endpoint": o.webURL.String() + mcpOAuthAuthorize,
 		"token_endpoint": origin + mcpExchangePath, "registration_endpoint": origin + mcpOAuthRegister,
@@ -152,7 +152,7 @@ func (c mcpOAuthClient) validRedirects() bool {
 }
 
 func (o *MCPOAuth) register(w http.ResponseWriter, r *http.Request) {
-	if !o.isPublicHost(r) {
+	if !o.isMCPHost(r) {
 		http.NotFound(w, r)
 		return
 	}
@@ -226,7 +226,7 @@ func mcpRegisteredClient(id, redirect string) (mcpOAuthClient, bool) {
 }
 
 func (o *MCPOAuth) token(w http.ResponseWriter, r *http.Request) {
-	if !o.isPublicHost(r) {
+	if !o.isMCPHost(r) {
 		http.NotFound(w, r)
 		return
 	}
@@ -235,7 +235,7 @@ func (o *MCPOAuth) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := o.grantRequest(r.PostForm)
-	if req.Resource != o.publicURL.String()+"/mcp" {
+	if req.Resource != o.mcpBaseURL.String()+"/mcp" {
 		mcpOAuthError(w, r, http.StatusBadRequest, "invalid_target")
 		return
 	}
@@ -263,7 +263,7 @@ func (o *MCPOAuth) token(w http.ResponseWriter, r *http.Request) {
 func (o *MCPOAuth) grantRequest(form url.Values) usecase.MCPOAuthRequest {
 	resource := form.Get("resource")
 	if resource == "" {
-		resource = o.publicURL.String() + "/mcp"
+		resource = o.mcpBaseURL.String() + "/mcp"
 	}
 	return usecase.MCPOAuthRequest{
 		ClientID: form.Get("client_id"), RedirectURI: form.Get("redirect_uri"),
