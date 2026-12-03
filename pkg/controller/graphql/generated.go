@@ -489,10 +489,11 @@ type ComplexityRoot struct {
 	}
 
 	MyOpenCase struct {
-		Case          func(childComplexity int) int
-		Stalled       func(childComplexity int) int
-		WorkspaceID   func(childComplexity int) int
-		WorkspaceName func(childComplexity int) int
+		Case               func(childComplexity int) int
+		CaseDueDateEnabled func(childComplexity int) int
+		Stalled            func(childComplexity int) int
+		WorkspaceID        func(childComplexity int) int
+		WorkspaceName      func(childComplexity int) int
 	}
 
 	NotionDBConfig struct {
@@ -3058,6 +3059,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.MyOpenCase.Case(childComplexity), true
+	case "MyOpenCase.caseDueDateEnabled":
+		if e.ComplexityRoot.MyOpenCase.CaseDueDateEnabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MyOpenCase.CaseDueDateEnabled(childComplexity), true
 	case "MyOpenCase.stalled":
 		if e.ComplexityRoot.MyOpenCase.Stalled == nil {
 			break
@@ -4031,7 +4038,10 @@ var sources = []*ast.Source{
 	{Name: "../../../graphql/dashboard.graphql", Input: `# Home dashboard: cross-workspace aggregation of the caller's own work,
 # favorite workspaces, and the LLM-generated greeting.
 
-# One open Case assigned to the caller. workspaceId/workspaceName are carried
+# One open Case assigned to the caller. myOpenCases returns them ordered by
+# due date (earliest first; cases with no due date after dated ones, and cases
+# from workspaces without due dates last), then stalled first, then most
+# recently updated first. workspaceId/workspaceName are carried
 # here because the Case type itself is workspace-scoped elsewhere and has no
 # workspaceId field.
 type MyOpenCase {
@@ -4039,6 +4049,10 @@ type MyOpenCase {
   workspaceName: String!
   case: Case!
   stalled: Boolean!
+  # caseDueDateEnabled reports whether the Case's workspace uses the built-in
+  # due date ([case] due_date). When false, case.dueDate is ignored for this
+  # row.
+  caseDueDateEnabled: Boolean!
 }
 
 # One incomplete Action assigned to the caller on an accessible open Case.
@@ -6223,6 +6237,8 @@ func (ec *executionContext) childFields_MyOpenCase(ctx context.Context, field gr
 		return ec.fieldContext_MyOpenCase_case(ctx, field)
 	case "stalled":
 		return ec.fieldContext_MyOpenCase_stalled(ctx, field)
+	case "caseDueDateEnabled":
+		return ec.fieldContext_MyOpenCase_caseDueDateEnabled(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type MyOpenCase", field.Name)
 }
@@ -17782,6 +17798,29 @@ func (ec *executionContext) fieldContext_MyOpenCase_stalled(_ context.Context, f
 	return graphql.NewScalarFieldContext("MyOpenCase", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
+func (ec *executionContext) _MyOpenCase_caseDueDateEnabled(ctx context.Context, field graphql.CollectedField, obj *graphql1.MyOpenCase) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MyOpenCase_caseDueDateEnabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CaseDueDateEnabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MyOpenCase_caseDueDateEnabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MyOpenCase", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _NotionDBConfig_databaseID(ctx context.Context, field graphql.CollectedField, obj *graphql1.NotionDBConfig) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -27747,6 +27786,11 @@ func (ec *executionContext) _MyOpenCase(ctx context.Context, sel ast.SelectionSe
 			}
 		case "stalled":
 			out.Values[i] = ec._MyOpenCase_stalled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "caseDueDateEnabled":
+			out.Values[i] = ec._MyOpenCase_caseDueDateEnabled(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

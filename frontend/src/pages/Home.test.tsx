@@ -86,6 +86,8 @@ function caseRow(overrides: Partial<{
   id: number
   title: string
   updatedAt: string
+  dueDate: string | null
+  caseDueDateEnabled: boolean
   assignees: Array<{ __typename: string; id: string; name: string; realName: string; imageUrl?: string | null }>
 }> = {}) {
   const {
@@ -95,6 +97,8 @@ function caseRow(overrides: Partial<{
     id = 1,
     title = 'Investigate anomaly',
     updatedAt = FIXED_NOW.toISOString(),
+    dueDate = null,
+    caseDueDateEnabled = false,
     assignees = [{ __typename: 'SlackUser', id: 'U1', name: 'alice', realName: 'Alice Doe', imageUrl: null }],
   } = overrides
   return {
@@ -102,6 +106,7 @@ function caseRow(overrides: Partial<{
     workspaceId,
     workspaceName,
     stalled,
+    caseDueDateEnabled,
     case: {
       __typename: 'Case',
       id,
@@ -111,6 +116,7 @@ function caseRow(overrides: Partial<{
       assigneeIDs: assignees.map((a) => a.id),
       assignees,
       updatedAt,
+      dueDate,
     },
   }
 }
@@ -319,6 +325,44 @@ describe('Home', () => {
     fireEvent.click(within(errorBox).getByText('Retry'))
     await waitFor(() => expect(screen.getByText('Recovered action')).toBeInTheDocument())
     expect(screen.queryByTestId('home-actions-error')).not.toBeInTheDocument()
+  })
+
+  it('puts the due date first in each open-case row and keeps the server order', async () => {
+    // A Case due date is a calendar day stored as midnight UTC; it must be
+    // shown as that day whatever the viewer's timezone.
+    renderHome([
+      homeMessageMock('Hi'),
+      openCasesMock([
+        caseRow({ id: 1, title: 'Overdue case', caseDueDateEnabled: true, dueDate: '2026-07-14T00:00:00Z' }),
+        caseRow({ id: 2, title: 'Today case', caseDueDateEnabled: true, dueDate: '2026-07-17T00:00:00Z' }),
+        caseRow({ id: 3, title: 'Future case', caseDueDateEnabled: true, dueDate: '2026-07-22T00:00:00Z' }),
+        caseRow({ id: 4, title: 'Unset case', caseDueDateEnabled: true, dueDate: null }),
+        // A due date left on a Case after its workspace turned the option
+        // off is not shown.
+        caseRow({ id: 5, title: 'Other workspace case', workspaceId: 'support', workspaceName: 'Support', dueDate: '2026-07-01T00:00:00Z' }),
+      ]),
+      dueActionsMock([]),
+    ])
+
+    const rows = await screen.findAllByTestId('home-case-row')
+    expect(rows.map((r) => within(r).getByText(/case$/).textContent)).toEqual([
+      'Overdue case', 'Today case', 'Future case', 'Unset case', 'Other workspace case',
+    ])
+
+    // The due cell is the first cell of the row.
+    for (const r of rows) {
+      expect(r.firstElementChild).toHaveAttribute('data-testid', 'home-case-due')
+    }
+    const due = rows.map((r) => within(r).getByTestId('home-case-due'))
+    expect(within(due[0]).getByText('3d overdue')).toBeInTheDocument()
+    expect(within(due[1]).getByText('Today')).toBeInTheDocument()
+    expect(within(due[2]).getByText('07/22')).toBeInTheDocument()
+    expect(within(due[3]).getByText('No due date')).toBeInTheDocument()
+    expect(within(due[4]).getByTestId('home-case-due-not-used')).toHaveAttribute(
+      'title', 'This workspace does not use case due dates',
+    )
+    expect(within(due[4]).queryByText('No due date')).not.toBeInTheDocument()
+    expect(within(due[4]).queryByText(/overdue/)).not.toBeInTheDocument()
   })
 
   it('sorts due actions overdue-first, then today, then future, then no-due-date, and formats each accordingly', async () => {

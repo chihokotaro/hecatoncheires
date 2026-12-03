@@ -84,6 +84,69 @@ func TestDashboardUseCase_ListMyOpenCases(t *testing.T) {
 	gt.Bool(t, got[1].Stalled).False()
 }
 
+func TestDashboardUseCase_ListMyOpenCases_DueDateOrder(t *testing.T) {
+	t.Parallel()
+	repo := memory.New()
+	reg := model.NewWorkspaceRegistry()
+	reg.Register(&model.WorkspaceEntry{
+		Workspace:   model.Workspace{ID: "ws-due", Name: "name-ws-due"},
+		CaseDueDate: true,
+	})
+	reg.Register(&model.WorkspaceEntry{
+		Workspace: model.Workspace{ID: "ws-nodue", Name: "name-ws-nodue"},
+	})
+	uc := usecase.New(repo, reg, usecase.WithDashboardStaleThreshold(24*time.Hour))
+	ctx := dashCtx(dashTestUser)
+	now := time.Now().UTC()
+	day := func(offset int) *time.Time {
+		d := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, offset)
+		return &d
+	}
+
+	mk := func(wsID, title string, due *time.Time, updatedAt time.Time) int64 {
+		c, err := repo.Case().Create(ctx, wsID, &model.Case{
+			Title: title, Status: types.CaseStatusOpen, ReporterID: "U-rep",
+			AssigneeIDs: []string{dashTestUser}, DueDate: due,
+			CreatedAt: updatedAt, UpdatedAt: updatedAt,
+		})
+		gt.NoError(t, err).Required()
+		return c.ID
+	}
+
+	// Created out of order on purpose so the result cannot match by accident.
+	noDueFresh := mk("ws-due", "no due, fresh", nil, now)
+	future := mk("ws-due", "future", day(2), now)
+	// A due date left over from before the workspace turned the option off
+	// does not count: this Case still sorts with the rest of its workspace.
+	leftover := mk("ws-nodue", "leftover due date", day(-10), now.Add(-time.Hour))
+	overdueRecent := mk("ws-due", "overdue 1 day", day(-1), now)
+	noDueStalled := mk("ws-due", "no due, stalled", nil, now.Add(-48*time.Hour))
+	today := mk("ws-due", "today", day(0), now)
+	disabledFresh := mk("ws-nodue", "no due option, fresh", nil, now)
+	overdueOld := mk("ws-due", "overdue 3 days", day(-3), now)
+	disabledStalled := mk("ws-nodue", "no due option, stalled", nil, now.Add(-72*time.Hour))
+
+	got, err := uc.Dashboard.ListMyOpenCases(ctx)
+	gt.NoError(t, err).Required()
+
+	ids := make([]int64, len(got))
+	for i, r := range got {
+		ids[i] = r.Case.ID
+	}
+	gt.Value(t, ids).Equal([]int64{
+		// Dated Cases, earliest due date first.
+		overdueOld, overdueRecent, today, future,
+		// No due date in a workspace that uses due dates: stalled, then newest.
+		noDueStalled, noDueFresh,
+		// Workspace without due dates last: stalled, then newest.
+		disabledStalled, disabledFresh, leftover,
+	})
+
+	for _, r := range got {
+		gt.Value(t, r.CaseDueDateEnabled).Equal(r.WorkspaceID == "ws-due")
+	}
+}
+
 func TestDashboardUseCase_ListMyOpenCases_Unauthenticated(t *testing.T) {
 	t.Parallel()
 	repo := memory.New()

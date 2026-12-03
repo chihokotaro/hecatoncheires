@@ -98,4 +98,38 @@ export class HomePage extends BasePage {
   async dueActionsEmpty(): Promise<boolean> {
     return this.dueActionsSection.getByText(/No due actions/).isVisible();
   }
+
+  /**
+   * Wait for the "My Open Cases" table to list at least one row.
+   */
+  async waitForOpenCaseRows(): Promise<void> {
+    await this.openCasesSection.getByTestId('home-case-row').first().waitFor({ state: 'visible', timeout: 10000 });
+  }
+
+  /**
+   * Titles of the "My Open Cases" rows, in display order.
+   */
+  async openCaseTitles(): Promise<string[]> {
+    return this.openCasesSection.getByTestId('home-case-row').locator('a[title]').evaluateAll(
+      (links) => links.map((a) => a.getAttribute('title') ?? ''),
+    );
+  }
+
+  /**
+   * The due-date cell of the open-case row with the given title.
+   */
+  openCaseDueCell(title: string): Locator {
+    return this.openCasesSection
+      .getByTestId('home-case-row')
+      .filter({ has: this.page.locator(`a[title="${title}"]`) })
+      .getByTestId('home-case-due');
+  }
+
+  /**
+   * Open the case page of the open-case row with the given title.
+   */
+  async openCase(title: string): Promise<void> {
+    await this.openCasesSection.locator(`a[title="${title}"]`).click();
+    await this.waitForNavigation();
+  }
 }

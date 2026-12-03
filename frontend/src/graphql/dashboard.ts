@@ -26,6 +26,7 @@ const HOME_CASE_FIELDS = gql`
       ...HomeUserFields
     }
     updatedAt
+    dueDate
   }
 `
 
@@ -46,6 +47,7 @@ export const GET_MY_OPEN_CASES = gql`
       workspaceId
       workspaceName
       stalled
+      caseDueDateEnabled
       case {
         ...HomeCaseFields
       }

@@ -1,7 +1,10 @@
 # Home dashboard: cross-workspace aggregation of the caller's own work,
 # favorite workspaces, and the LLM-generated greeting.
 
-# One open Case assigned to the caller. workspaceId/workspaceName are carried
+# One open Case assigned to the caller. myOpenCases returns them ordered by
+# due date (earliest first; cases with no due date after dated ones, and cases
+# from workspaces without due dates last), then stalled first, then most
+# recently updated first. workspaceId/workspaceName are carried
 # here because the Case type itself is workspace-scoped elsewhere and has no
 # workspaceId field.
 type MyOpenCase {
@@ -9,6 +12,10 @@ type MyOpenCase {
   workspaceName: String!
   case: Case!
   stalled: Boolean!
+  # caseDueDateEnabled reports whether the Case's workspace uses the built-in
+  # due date ([case] due_date). When false, case.dueDate is ignored for this
+  # row.
+  caseDueDateEnabled: Boolean!
 }
 
 # One incomplete Action assigned to the caller on an accessible open Case.

@@ -766,6 +766,7 @@ export const msgKeys = {
   emptyBBody: 'emptyBBody',
   today: 'today',
   noDue: 'noDue',
+  dueNotUsed: 'dueNotUsed',
   stalled: 'stalled',
   fav: 'fav',
   overdue: 'overdue',

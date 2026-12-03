@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo } from 'react'
 import { useQuery } from '@apollo/client'
 import { Link, useNavigate } from 'react-router'
 import { useTranslation, type MsgKey } from '../i18n'
@@ -13,6 +13,7 @@ import {
 } from '../graphql/dashboard'
 import { toRFC3339WithOffset, formatHomeDate } from '../utils/time'
 import { displayName } from '../utils/user'
+import { calendarDate } from '../utils/calendarDate'
 import { activateOnEnterOrSpace } from '../utils/keyboard'
 import styles from './Home.module.css'
 
@@ -32,12 +33,14 @@ interface HomeCase {
   assigneeIDs: string[]
   assignees: HomeUser[]
   updatedAt: string
+  dueDate?: string | null
 }
 
 interface MyOpenCase {
   workspaceId: string
   workspaceName: string
   stalled: boolean
+  caseDueDateEnabled: boolean
   case: HomeCase
 }
 
@@ -94,6 +97,17 @@ function sortDueActions(rows: MyDueAction[], now: Date): MyDueAction[] {
   })
 }
 
+// caseDueDay reads a Case due date as a local Date at the start of its day.
+// A Case due date is a calendar day stored as midnight UTC, so it is taken as
+// that day in the viewer's calendar rather than as an instant, which would
+// show the previous day west of UTC. Null when unset or unreadable.
+function caseDueDay(value: string | null | undefined): Date | null {
+  const day = calendarDate(value)
+  if (!day) return null
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
 function mdy(d: Date): string {
   const mm = String(d.getMonth() + 1).padStart(2, '0')
   const dd = String(d.getDate()).padStart(2, '0')
@@ -130,6 +144,38 @@ function WsBadge({ visual }: { visual?: WsVisual }) {
   return null
 }
 
+// DueBadge renders a due-date cell: an overdue pill, "Today", the date of a
+// future due date, or "No due date". `dd` is the daysDiff of `date`, null
+// when there is no due date.
+function DueBadge({ dd, date, t }: { dd: number | null; date: Date | null; t: TFunc }) {
+  if (dd === null || date === null) {
+    return <span className={styles.dueNone}>{t('noDue')}</span>
+  }
+  if (dd > 0) {
+    return <span className={styles.duePillOverdue}>{t('overdue', { n: dd })}</span>
+  }
+  if (dd === 0) {
+    return <span className={styles.dueToday}>{t('today')}</span>
+  }
+  return <span className={styles.dueFuture}>{mdy(date)}</span>
+}
+
+// CaseDueCell is the due-date cell of an open-case row. A Case in a workspace
+// that does not use due dates shows a dash rather than "No due date", which
+// would read as a due date nobody has set yet.
+function CaseDueCell({ row, now, t }: { row: MyOpenCase; now: Date; t: TFunc }) {
+  if (!row.caseDueDateEnabled) {
+    return (
+      <span className={styles.dueNotUsed} title={t('dueNotUsed')} aria-label={t('dueNotUsed')} data-testid="home-case-due-not-used">
+        —
+      </span>
+    )
+  }
+  const date = caseDueDay(row.case.dueDate)
+  const dd = date ? Math.round((localDayStart(now) - date.getTime()) / 86_400_000) : null
+  return <DueBadge dd={dd} date={date} t={t} />
+}
+
 function SkeletonRows({ cols }: { cols: number }) {
   return (
     <div aria-hidden="true" data-testid="home-skeleton">
@@ -163,6 +209,9 @@ function CaseRow({ row, now, t, wsVisual }: { row: MyOpenCase; now: Date; t: TFu
       onKeyDown={activateOnEnterOrSpace(activate)}
       data-testid="home-case-row"
     >
+      <span className={styles.dueCell} data-testid="home-case-due">
+        <CaseDueCell row={row} now={now} t={t} />
+      </span>
       <Link to={caseHref} className={styles.caseTitleLink} title={row.case.title} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         {row.case.title}
       </Link>
@@ -202,16 +251,7 @@ function ActionRow({ row, now, t, wsVisual }: { row: MyDueAction; now: Date; t: 
   const overdue = dd !== null && dd > 0
   const activate = () => navigate(actionHref)
 
-  let dueNode: ReactNode
-  if (dd === null) {
-    dueNode = <span className={styles.dueNone}>{t('noDue')}</span>
-  } else if (dd > 0) {
-    dueNode = <span className={styles.duePillOverdue}>{t('overdue', { n: dd })}</span>
-  } else if (dd === 0) {
-    dueNode = <span className={styles.dueToday}>{t('today')}</span>
-  } else {
-    dueNode = <span className={styles.dueFuture}>{mdy(new Date(row.action.dueDate as string))}</span>
-  }
+  const dueDate = row.action.dueDate ? new Date(row.action.dueDate) : null
 
   return (
     <div
@@ -222,7 +262,7 @@ function ActionRow({ row, now, t, wsVisual }: { row: MyDueAction; now: Date; t: 
       onKeyDown={activateOnEnterOrSpace(activate)}
       data-testid="home-action-row"
     >
-      <span className={styles.dueCell}>{dueNode}</span>
+      <span className={styles.dueCell}><DueBadge dd={dd} date={dueDate} t={t} /></span>
       <span className={styles.actionTitle}>{row.action.title}</span>
       <Link to={caseHref} className={styles.caseLink} onClick={(e) => e.stopPropagation()}>
         {row.caseTitle}
@@ -333,6 +373,7 @@ export default function Home() {
           ) : (
             <div className={styles.tableScroll}>
               <div className={styles.caseHeaderRow}>
+                <span className={styles.dueCell}>{t('colDue')}</span>
                 <span>{t('colCaseTitle')}</span>
                 <span>{t('colStatus')}</span>
                 <span>{t('colAssignee')}</span>

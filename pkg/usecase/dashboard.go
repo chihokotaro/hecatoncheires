@@ -63,7 +63,7 @@ func newDashboardUseCase(repo interfaces.Repository, registry *model.WorkspaceRe
 }
 
 // ListMyOpenCases returns, across every workspace, the open Cases the caller is
-// assigned to and may access, newest activity / stalled first.
+// assigned to and may access, in the order compareMyOpenCases defines.
 func (uc *DashboardUseCase) ListMyOpenCases(ctx context.Context) ([]*model.MyOpenCase, error) {
 	token, err := auth.TokenFromContext(ctx)
 	if err != nil {
@@ -94,6 +94,9 @@ func (uc *DashboardUseCase) ListMyOpenCases(ctx context.Context) ([]*model.MyOpe
 				WorkspaceName: entry.Workspace.Name,
 				Case:          c,
 				Stalled:       uc.isStalled(c.UpdatedAt),
+				// Read per row so the sort and the frontend agree on
+				// whether this Case's due date counts.
+				CaseDueDateEnabled: entry.DueDateEnabled(),
 			})
 		}
 		partial[i] = rows
@@ -106,14 +109,48 @@ func (uc *DashboardUseCase) ListMyOpenCases(ctx context.Context) ([]*model.MyOpe
 	for _, rows := range partial {
 		result = append(result, rows...)
 	}
-	// Stalled first, then most-recently-updated first.
 	sort.SliceStable(result, func(i, j int) bool {
-		if result[i].Stalled != result[j].Stalled {
-			return result[i].Stalled
-		}
-		return result[i].Case.UpdatedAt.After(result[j].Case.UpdatedAt)
+		return compareMyOpenCases(result[i], result[j]) < 0
 	})
 	return result, nil
+}
+
+// openCaseDueGroup buckets a home open-case row for sorting: 0 for a Case with
+// a due date, 1 for a Case without one in a workspace that uses due dates, and
+// 2 for a Case in a workspace that does not use them. A due date left on a
+// Case after its workspace turned the option off does not count.
+func openCaseDueGroup(r *model.MyOpenCase) int {
+	switch {
+	case !r.CaseDueDateEnabled:
+		return 2
+	case r.Case.DueDate == nil:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// compareMyOpenCases orders the home open-case rows: by due group
+// (openCaseDueGroup), dated Cases by earliest due date first (so overdue ones
+// lead, oldest first, then today, then the nearest future), and then stalled
+// first and most recently updated first.
+func compareMyOpenCases(a, b *model.MyOpenCase) int {
+	ga, gb := openCaseDueGroup(a), openCaseDueGroup(b)
+	if ga != gb {
+		return ga - gb
+	}
+	if ga == 0 {
+		if c := a.Case.DueDate.Compare(*b.Case.DueDate); c != 0 {
+			return c
+		}
+	}
+	if a.Stalled != b.Stalled {
+		if a.Stalled {
+			return -1
+		}
+		return 1
+	}
+	return b.Case.UpdatedAt.Compare(a.Case.UpdatedAt)
 }
 
 // ListMyDueActions returns, across every workspace, the caller's incomplete
