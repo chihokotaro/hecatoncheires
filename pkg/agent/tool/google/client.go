@@ -44,6 +44,15 @@ const requestTimeout = 30 * time.Second
 // after the body has been decoded.
 const responseReadLimit = 10 << 20
 
+// tagExportTooLarge marks Drive's refusal to export a file whose export would
+// pass its 10 MB ceiling (reason exportSizeLimitExceeded). A caller that can ask
+// for a smaller format checks it with goerr.HasTag.
+var tagExportTooLarge = goerr.NewTag("google_export_too_large")
+
+// tagForbidden marks an HTTP 403 from Google, so a caller that knows more about
+// the file than the response does can explain it.
+var tagForbidden = goerr.NewTag("google_forbidden")
+
 // errorBodyLimit bounds how much of a non-2xx body is read for diagnostics.
 const errorBodyLimit = 4096
 
@@ -78,6 +87,10 @@ type File struct {
 	MimeType     string
 	ModifiedTime string
 	WebViewLink  string
+	// DownloadRestricted is true when Drive reports that the account cannot
+	// download the file: its owner disabled download, print and copy for
+	// viewers. Drive's export is a download, so it refuses such a file.
+	DownloadRestricted bool
 }
 
 // Spreadsheet is a spreadsheet's title and its sheets, in tab order.
@@ -137,11 +150,14 @@ type driveFileResponse struct {
 	MimeType     string `json:"mimeType"`
 	ModifiedTime string `json:"modifiedTime"`
 	WebViewLink  string `json:"webViewLink"`
+	Capabilities struct {
+		CanDownload *bool `json:"canDownload"`
+	} `json:"capabilities"`
 }
 
 func (c *client) GetFile(ctx context.Context, fileID string) (*File, error) {
 	q := url.Values{}
-	q.Set("fields", "id,name,mimeType,modifiedTime,webViewLink")
+	q.Set("fields", "id,name,mimeType,modifiedTime,webViewLink,capabilities/canDownload")
 	q.Set("supportsAllDrives", "true")
 	endpoint := c.driveBaseURL + "/drive/v3/files/" + url.PathEscape(fileID) + "?" + q.Encode()
 
@@ -159,6 +175,8 @@ func (c *client) GetFile(ctx context.Context, fileID string) (*File, error) {
 		MimeType:     decoded.MimeType,
 		ModifiedTime: decoded.ModifiedTime,
 		WebViewLink:  decoded.WebViewLink,
+		DownloadRestricted: decoded.Capabilities.CanDownload != nil &&
+			!*decoded.Capabilities.CanDownload,
 	}, nil
 }
 
@@ -308,6 +326,9 @@ type googleErrorBody struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
 		Status  string `json:"status"`
+		Errors  []struct {
+			Reason string `json:"reason"`
+		} `json:"errors"`
 	} `json:"error"`
 }
 
@@ -359,6 +380,16 @@ func newAPIError(ctx context.Context, endpoint string, resp *http.Response) erro
 	if resp.StatusCode == http.StatusNotFound {
 		msg += ". The file does not exist or is not shared with the account these tools run as; ask the user to share it with that account."
 		opts = append(opts, goerr.T(errutil.TagBenign))
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		opts = append(opts, goerr.T(tagForbidden))
+	}
+	// Benign: the size of the file is the user's, not an operator's defect.
+	for _, e := range decoded.Error.Errors {
+		if e.Reason == "exportSizeLimitExceeded" {
+			opts = append(opts, goerr.T(tagExportTooLarge), goerr.T(errutil.TagBenign))
+			break
+		}
 	}
 	return goerr.New(msg, opts...)
 }

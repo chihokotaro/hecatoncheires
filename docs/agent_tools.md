@@ -282,7 +282,7 @@ File contents are returned as-is, without the prompt-injection screening
 
 | Tool | R/W | Purpose |
 |------|-----|---------|
-| `google__get_document` | R | Read a Google Docs document as Markdown, with title and last modified time. Embedded images are omitted. `truncated` is true when the body was cut at `--google-workspace-max-size`. |
+| `google__get_document` | R | Read a Google Docs document as Markdown, with title and last modified time. Embedded images are omitted. When the Markdown export is over Google's 10 MB export limit, the body is returned as plain text (`format: text`). `truncated` is true when the body was cut at `--google-workspace-max-size`. |
 | `google__get_spreadsheet` | R | List a spreadsheet's sheets (tabs) and read one sheet's cell values as CSV, as displayed. Reads the tab the URL's `gid` points at, or the first; optional `sheet` (a title from the returned `sheets`) selects another tab and optional `range` (A1 notation without the sheet name) a part of it. Cut on a row boundary at the size limit, with `rows_returned` and `truncated`. |
 | `google__get_presentation` | R | Read the text on the slides of a Google Slides presentation as plain text, in slide order. Images, charts and speaker notes are not included. |
 

@@ -95,6 +95,23 @@ func resolveFile(ctx context.Context, c Client, args map[string]any, wantMime st
 	return file, ref, nil
 }
 
+// export runs Drive's files.export. A 403 on a file whose owner disabled
+// download for viewers is the sharing setting at work, so it is turned into a
+// benign error that says so; any other 403 stays reportable, since it can also
+// mean a disabled API.
+func export(ctx context.Context, c Client, file *File, mimeType string) ([]byte, error) {
+	body, err := c.Export(ctx, file.ID, mimeType)
+	if err == nil {
+		return body, nil
+	}
+	if file.DownloadRestricted && goerr.HasTag(err, tagForbidden) {
+		return nil, goerr.Wrap(err, "the file's owner has disabled download, print and copy for viewers, so its content cannot be read; ask the owner to allow download for viewers",
+			goerr.V("file_id", file.ID), goerr.T(errutil.TagBenign))
+	}
+	return nil, goerr.Wrap(err, "failed to export google file",
+		goerr.V("file_id", file.ID), goerr.V("mime_type", mimeType))
+}
+
 func fileResult(file *File) map[string]any {
 	return map[string]any{
 		"id":            file.ID,
@@ -114,6 +131,7 @@ func (t *getDocumentTool) Spec() gollem.ToolSpec {
 		Name: getDocumentToolName,
 		Description: "Read a Google Docs document and return its body as Markdown, with its title and last modified time. " +
 			"Only documents shared with the account these tools run as are readable. Embedded images are omitted. " +
+			"When the Markdown export is over Google's export size limit (usually because of large images), the body is returned as plain text and format is \"text\". " +
 			"When truncated is true the body was cut at the size limit and the rest of the document was not read.",
 		Parameters: map[string]*gollem.Parameter{
 			"file": {
@@ -133,14 +151,22 @@ func (t *getDocumentTool) Run(ctx context.Context, args map[string]any) (map[str
 
 	tool.Update(ctx, fmt.Sprintf("Reading Google Doc: %q", file.Name))
 
-	body, err := t.client.Export(ctx, file.ID, exportMarkdown)
+	// Drive's Markdown export inlines every image as base64, which takes a
+	// document with a few screenshots past the 10 MB export ceiling. Plain text
+	// drops the images, so it still carries the prose.
+	format := "markdown"
+	body, err := export(ctx, t.client, file, exportMarkdown)
+	if err != nil && goerr.HasTag(err, tagExportTooLarge) {
+		format = "text"
+		body, err = export(ctx, t.client, file, exportPlainText)
+	}
 	if err != nil {
-		return nil, goerr.Wrap(err, "failed to export google document", goerr.V("file_id", file.ID))
+		return nil, err
 	}
 
 	content, truncated := truncateBytes(stripEmbeddedImages(body), t.client.MaxBytes())
 	out := fileResult(file)
-	out["format"] = "markdown"
+	out["format"] = format
 	out["content"] = content
 	out["truncated"] = truncated
 	return out, nil
@@ -175,9 +201,9 @@ func (t *getPresentationTool) Run(ctx context.Context, args map[string]any) (map
 
 	tool.Update(ctx, fmt.Sprintf("Reading Google Slides: %q", file.Name))
 
-	body, err := t.client.Export(ctx, file.ID, exportPlainText)
+	body, err := export(ctx, t.client, file, exportPlainText)
 	if err != nil {
-		return nil, goerr.Wrap(err, "failed to export google presentation", goerr.V("file_id", file.ID))
+		return nil, err
 	}
 
 	content, truncated := truncateBytes(body, t.client.MaxBytes())
@@ -268,6 +294,13 @@ func (t *getSpreadsheetTool) Run(ctx context.Context, args map[string]any) (map[
 	content, returned, err := renderCSV(values.Rows, t.client.MaxBytes())
 	if err != nil {
 		return nil, goerr.Wrap(err, "failed to render sheet values as csv", goerr.V("file_id", file.ID))
+	}
+
+	if returned == 0 && len(values.Rows) > 0 {
+		// Benign: the model chose the range, and narrowing it is the fix.
+		return nil, goerr.New("the first row of the range alone is over the size limit; pass `range` with fewer columns",
+			goerr.V("file_id", file.ID), goerr.V("range", a1), goerr.V("max_bytes", t.client.MaxBytes()),
+			goerr.T(errutil.TagBenign))
 	}
 
 	out := fileResult(file)

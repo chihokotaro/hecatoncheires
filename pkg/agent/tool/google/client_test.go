@@ -60,7 +60,7 @@ func TestGetFile(t *testing.T) {
 
 		gt.String(t, gotMethod).Equal(http.MethodGet)
 		gt.String(t, gotPath).Equal("/drive/v3/files/file-0001")
-		gt.String(t, gotFields).Equal("id,name,mimeType,modifiedTime,webViewLink")
+		gt.String(t, gotFields).Equal("id,name,mimeType,modifiedTime,webViewLink,capabilities/canDownload")
 		gt.String(t, gotAllDrives).Equal("true")
 
 		gt.Value(t, *got).Equal(googletool.File{

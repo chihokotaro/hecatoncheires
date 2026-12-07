@@ -65,9 +65,10 @@ Investigation sub-agents (proposal case-draft, thread-mode investigation) only r
 ## Limits
 
 - **Native Google files only.** An uploaded Office file (`.docx`, `.xlsx`, `.pptx`) or a PDF stored in Drive is refused; the agent is told the file type is not supported.
-- **Size.** One call returns at most `--google-workspace-max-size` bytes of text. A document or presentation over the limit is cut and returned with `truncated: true`. A sheet is cut on a row boundary, and the agent can read the remaining rows by passing `range`. Google itself refuses to export a document larger than 10 MB.
+- **Size.** One call returns at most `--google-workspace-max-size` bytes of text. A document or presentation over the limit is cut and returned with `truncated: true`. A sheet is cut on a row boundary, and the agent can read the remaining rows by passing `range`; a first row that alone is over the limit is refused, and the agent is told to pass a range with fewer columns. Google itself refuses to export a file whose export is larger than 10 MB. Drive's Markdown export inlines every image as base64, so a document with large screenshots can pass that ceiling while its text is small; `google__get_document` then reads the document as plain text and returns it with `format: text`.
+- **Download-restricted files.** When the owner has disabled download, print and copy for viewers, Google refuses to export the file to a Viewer, so the Docs and Slides tools cannot read it. The agent is told why, and the failure is logged at `INFO` rather than reported to Sentry. Allowing download for viewers makes the file readable.
 - **Published-to-the-web links** (`/d/e/...`) are not supported; the agent needs the file's normal edit or share URL.
-- **No prompt-injection screening.** Unlike `webfetch`, the content of a file is returned to the agent as-is, the same way Notion pages are. The files are ones your organization chose to share with the service account, but treat a file edited by people outside your organization accordingly.
+- **No prompt-injection screening.** Unlike `webfetch`, the content of a file is returned to the agent as-is, the same way Notion pages are. Sharing does not tell you who wrote a file: anyone who knows the service account's email address can share a file with it, including an account outside your organization. Treat a file's content as untrusted input, as you would a web page.
 
 ## See Also
 

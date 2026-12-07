@@ -54,11 +54,6 @@ func (g *GoogleWorkspace) LogAttrs() []slog.Attr {
 	}
 }
 
-// IsEnabled reports whether the Google Workspace tools should be wired.
-func (g *GoogleWorkspace) IsEnabled() bool {
-	return g.enabled
-}
-
 // Configure builds the Google API client the agent tools read through.
 // Returns nil, nil when the tools are not enabled. Returns an error when they
 // are enabled but cannot be built — an invalid size limit, or no Application

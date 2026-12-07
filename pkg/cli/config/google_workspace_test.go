@@ -38,7 +38,6 @@ func assertGoogleWorkspaceLogAttrs(t *testing.T, g *config.GoogleWorkspace, enab
 
 func TestGoogleWorkspaceDefaults(t *testing.T) {
 	g := runGoogleWorkspaceFlags(t, nil)
-	gt.Bool(t, g.IsEnabled()).False()
 	assertGoogleWorkspaceLogAttrs(t, g, false, 262144)
 }
 
@@ -47,7 +46,6 @@ func TestGoogleWorkspaceExplicitFlags(t *testing.T) {
 		"--google-workspace-enabled",
 		"--google-workspace-max-size=4096",
 	})
-	gt.Bool(t, g.IsEnabled()).True()
 	assertGoogleWorkspaceLogAttrs(t, g, true, 4096)
 }
 
@@ -55,7 +53,6 @@ func TestGoogleWorkspaceEnvVars(t *testing.T) {
 	t.Setenv("HECATONCHEIRES_GOOGLE_WORKSPACE_ENABLED", "true")
 	t.Setenv("HECATONCHEIRES_GOOGLE_WORKSPACE_MAX_SIZE", "8192")
 	g := runGoogleWorkspaceFlags(t, nil)
-	gt.Bool(t, g.IsEnabled()).True()
 	assertGoogleWorkspaceLogAttrs(t, g, true, 8192)
 }
 

@@ -2,6 +2,8 @@ package googletool_test
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -356,6 +358,15 @@ func TestGetSpreadsheetTool(t *testing.T) {
 		gt.Value(t, got["truncated"]).Equal(true)
 	})
 
+	t.Run("a first row over the size limit is refused rather than returned as nothing", func(t *testing.T) {
+		fake := newFake()
+		fake.maxBytes = 5
+		_, err := runTool(t, fake, "google__get_spreadsheet", map[string]any{"file": testFileID})
+		gt.Value(t, err).NotNil().Required()
+		gt.Bool(t, goerr.HasTag(err, errutil.TagBenign)).True()
+		gt.String(t, err.Error()).Contains("fewer columns")
+	})
+
 	t.Run("an empty sheet returns no rows and is not truncated", func(t *testing.T) {
 		fake := newFake()
 		fake.values = &googletool.Values{Range: "Summary!A1:Z100"}
@@ -381,4 +392,112 @@ func TestToolDescriptionsNameTheSharingRequirement(t *testing.T) {
 		spec := tl.Spec()
 		gt.Bool(t, strings.Contains(spec.Description, "shared with the account")).True()
 	}
+}
+
+// driveServer answers files.get with metadata and files.export with export,
+// which maps a requested MIME type to a status and body.
+func driveServer(t *testing.T, metadata string, export map[string]struct {
+	status int
+	body   string
+}) (googletool.Client, *[]string) {
+	t.Helper()
+	var exported []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/export") {
+			mime := r.URL.Query().Get("mimeType")
+			exported = append(exported, mime)
+			res, ok := export[mime]
+			gt.Bool(t, ok).True().Required()
+			w.WriteHeader(res.status)
+			_, _ = w.Write([]byte(res.body))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(metadata))
+	}))
+	t.Cleanup(srv.Close)
+	return googletool.NewClientWithBaseURLForTest(srv.Client(), srv.URL, 1024), &exported
+}
+
+const (
+	exportTooLargeBody = `{"error":{"code":403,"message":"This file is too large to be exported.","errors":[{"message":"This file is too large to be exported.","domain":"global","reason":"exportSizeLimitExceeded"}]}}`
+	exportDeniedBody   = `{"error":{"code":403,"message":"The user does not have sufficient permissions for this file.","errors":[{"message":"The user does not have sufficient permissions for this file.","domain":"global","reason":"insufficientFilePermissions"}]}}`
+)
+
+func TestGetDocumentToolExportFailures(t *testing.T) {
+	docMetadata := func(canDownload bool) string {
+		return `{"id":"` + testFileID + `","name":"Design Review","mimeType":"` + mimeDocument +
+			`","capabilities":{"canDownload":` + map[bool]string{true: "true", false: "false"}[canDownload] + `}}`
+	}
+
+	t.Run("a markdown export over google's limit falls back to plain text", func(t *testing.T) {
+		c, exported := driveServer(t, docMetadata(true), map[string]struct {
+			status int
+			body   string
+		}{
+			"text/markdown": {http.StatusForbidden, exportTooLargeBody},
+			"text/plain":    {http.StatusOK, "Design Review\n\nBody.\n"},
+		})
+		got, err := runTool(t, c, "google__get_document", map[string]any{"file": testFileID})
+		gt.NoError(t, err).Required()
+		gt.Array(t, *exported).Equal([]string{"text/markdown", "text/plain"})
+		gt.Value(t, got["format"]).Equal("text")
+		gt.Value(t, got["content"]).Equal("Design Review\n\nBody.\n")
+		gt.Value(t, got["truncated"]).Equal(false)
+	})
+
+	t.Run("a document too large even as plain text is a benign error", func(t *testing.T) {
+		c, _ := driveServer(t, docMetadata(true), map[string]struct {
+			status int
+			body   string
+		}{
+			"text/markdown": {http.StatusForbidden, exportTooLargeBody},
+			"text/plain":    {http.StatusForbidden, exportTooLargeBody},
+		})
+		_, err := runTool(t, c, "google__get_document", map[string]any{"file": testFileID})
+		gt.Value(t, err).NotNil().Required()
+		gt.Bool(t, goerr.HasTag(err, errutil.TagBenign)).True()
+	})
+
+	t.Run("a refused export of a download-restricted file is benign and explained", func(t *testing.T) {
+		c, _ := driveServer(t, docMetadata(false), map[string]struct {
+			status int
+			body   string
+		}{
+			"text/markdown": {http.StatusForbidden, exportDeniedBody},
+		})
+		_, err := runTool(t, c, "google__get_document", map[string]any{"file": testFileID})
+		gt.Value(t, err).NotNil().Required()
+		gt.Bool(t, goerr.HasTag(err, errutil.TagBenign)).True()
+		gt.String(t, err.Error()).Contains("disabled download")
+	})
+
+	t.Run("a refused export of a downloadable file stays reportable", func(t *testing.T) {
+		c, _ := driveServer(t, docMetadata(true), map[string]struct {
+			status int
+			body   string
+		}{
+			"text/markdown": {http.StatusForbidden, exportDeniedBody},
+		})
+		_, err := runTool(t, c, "google__get_document", map[string]any{"file": testFileID})
+		gt.Value(t, err).NotNil().Required()
+		gt.Bool(t, goerr.HasTag(err, errutil.TagBenign)).False()
+	})
+}
+
+func TestGetPresentationToolExportFailures(t *testing.T) {
+	t.Run("a refused export of a download-restricted file is benign and explained", func(t *testing.T) {
+		c, _ := driveServer(t,
+			`{"id":"`+testFileID+`","name":"Quarterly Update","mimeType":"`+mimePresentation+`","capabilities":{"canDownload":false}}`,
+			map[string]struct {
+				status int
+				body   string
+			}{
+				"text/plain": {http.StatusForbidden, exportDeniedBody},
+			})
+		_, err := runTool(t, c, "google__get_presentation", map[string]any{"file": testFileID})
+		gt.Value(t, err).NotNil().Required()
+		gt.Bool(t, goerr.HasTag(err, errutil.TagBenign)).True()
+		gt.String(t, err.Error()).Contains("disabled download")
+	})
 }
